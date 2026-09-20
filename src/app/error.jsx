@@ -12,7 +12,7 @@ export default function Error({ error, reset }) {
   }, [error]);
 
   return (
-    <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+    <main className="fs-system-state" style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <div style={{ maxWidth: 460, textAlign: 'center' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 10, letterSpacing: '-0.02em' }}>
           Something went wrong
@@ -31,11 +31,11 @@ export default function Error({ error, reset }) {
           </Link>
         </div>
         {error?.digest && (
-          <p style={{ fontSize: 11, color: 'var(--fs-ink-4, #9ca3af)', marginTop: 20 }}>
+          <p style={{ fontSize: 11, color: 'var(--fs-ink-3, #545454)', marginTop: 20 }}>
             Reference: {error.digest}
           </p>
         )}
       </div>
-    </div>
+    </main>
   );
 }

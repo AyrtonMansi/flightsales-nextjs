@@ -1,16 +1,19 @@
 'use client';
+import { useCompare } from './CompareProvider';
 import Link from 'next/link';
 import AircraftImage from './AircraftImage';
 import { Icons } from './Icons';
 import { formatPriceFull, formatHours, timeAgo, isJustListed, getCategoryDisplayName } from '../lib/format';
 
 const ListingCard = ({ listing, onSave, saved, onQuickLook }) => {
+  const { items, toggle } = useCompare();
+  const compared = items.some(item => item.id === listing.id);
   const dealerName = listing.dealer?.name || (typeof listing.dealer === 'string' ? listing.dealer : null);
   const dealerVerified = listing.dealer && typeof listing.dealer === 'object' && listing.dealer.verified === true;
   const isNew = isJustListed(listing);
   const location = [listing.city, listing.state].filter(Boolean).join(', ');
-  const hasTT = listing.ttaf != null && listing.ttaf > 0;
-  const hasSMOH = listing.eng_hours != null && listing.eng_hours > 0;
+  const hasTT = listing.ttaf != null && listing.ttaf >= 0;
+  const hasSMOH = listing.eng_hours != null && listing.eng_hours >= 0;
   const eyebrow = [listing.year, listing.category ? getCategoryDisplayName(listing.category) : null].filter(Boolean).join(' · ');
 
   const handleSave = (e) => {
@@ -26,12 +29,12 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook }) => {
   };
 
   return (
-    <Link href={`/listings/${listing.id}`} className={`fs-card fs-card-refined${listing.featured ? ' fs-card-featured' : ''}`}>
+    <article className={`fs-card fs-card-refined${listing.featured ? ' fs-card-featured' : ''}`}>
       <div className="fs-card-image-wrap" style={{ position: 'relative' }}>
         <AircraftImage listing={listing} />
         {isNew && <span className="fs-card-fresh">Just listed</span>}
         <div className="fs-card-actions">
-          <button onClick={handleSave} aria-label={saved ? 'Remove from watchlist' : 'Save to watchlist'} className={`fs-card-icon-btn${saved ? ' is-saved' : ''}`}>
+          <button onClick={handleSave} aria-pressed={!!saved} aria-label={saved ? 'Remove from watchlist' : 'Save to watchlist'} className={`fs-card-icon-btn${saved ? ' is-saved' : ''}`}>
             {saved ? Icons.heartFull : Icons.heart}
           </button>
           {onQuickLook && (
@@ -44,7 +47,7 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook }) => {
 
       <div className="fs-card-body fs-card-body-refined">
         {eyebrow && <div className="fs-card-eyebrow">{eyebrow}</div>}
-        <div className="fs-card-title">{listing.title}</div>
+        <h2 className="fs-card-title"><Link href={`/listings/${listing.id}`} className="fs-card-title-link">{listing.title}</Link></h2>
         <div className="fs-card-price">{formatPriceFull(listing.price)}</div>
 
         {(hasTT || hasSMOH) && (
@@ -56,7 +59,7 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook }) => {
 
         <div className="fs-card-dealer fs-card-sellerline">
           <span className="fs-card-seller-name">
-            {dealerVerified && <span className="fs-card-verified-icon" aria-label="Verified dealer">{Icons.shield}</span>}
+            {dealerVerified && <span className="fs-card-verified-icon" role="img" aria-label="Verified dealer">{Icons.shield}</span>}
             {dealerName || 'Private seller'}
           </span>
           {dealerVerified && <span className="fs-card-abn-pill" title="Dealer profile verified">Verified</span>}
@@ -64,8 +67,9 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook }) => {
           {location && <span className="fs-card-location">{location}</span>}
           {!isNew && <span className="fs-card-age">{timeAgo(listing.created_at || listing.created)}</span>}
         </div>
+        <button type="button" className="fs-card-compare" aria-pressed={compared} onClick={() => toggle(listing)}><span aria-hidden="true">{compared ? '✓' : '+'}</span> {compared ? 'Added to compare' : 'Compare aircraft'}</button>
       </div>
-    </Link>
+    </article>
   );
 };
 

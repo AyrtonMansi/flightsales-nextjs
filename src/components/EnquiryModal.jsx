@@ -32,7 +32,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
           </div>
           <h2 id="fs-enquiry-sent-title" style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Enquiry Sent</h2>
           <p style={{ fontSize: 14, color: "var(--fs-gray-500)", marginBottom: 24 }}>
-            Your enquiry about the {listing.title} has been sent to the seller. They should respond within 24 hours.
+            Your enquiry about the {listing.title} has been sent to the seller. The seller can reply using the contact details you provided.
           </p>
           <button data-autofocus className="fs-detail-cta fs-detail-cta-primary" style={{ maxWidth: 200, margin: "0 auto" }} onClick={onClose}>Done</button>
         </div>
@@ -48,14 +48,14 @@ const EnquiryModal = ({ listing, onClose, user }) => {
             <h2 id="fs-enquiry-title">Contact Seller</h2>
             <p style={{ fontSize: 13, color: "var(--fs-gray-500)", marginTop: 4 }}>{listing.title} — {formatPriceFull(listing.price)}</p>
           </div>
-          <button className="fs-modal-close" onClick={onClose}>{Icons.x}</button>
+          <button type="button" aria-label="Close enquiry" className="fs-modal-close" onClick={onClose}>{Icons.x}</button>
         </div>
-        
+
         <div className="fs-modal-body">
               <div className="fs-form-group">
-                <label className="fs-form-label">Full Name *</label>
-                <input 
-                  className="fs-form-input" 
+                <label className="fs-form-label" htmlFor="enquiry-name">Full Name *</label>
+                <input id="enquiry-name"
+                  className="fs-form-input"
                   placeholder="John Smith"
                   value={formData.name}
                   onChange={e => setFormData({...formData, name: e.target.value})}
@@ -63,20 +63,20 @@ const EnquiryModal = ({ listing, onClose, user }) => {
               </div>
               <div className="fs-grid-2">
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Email *</label>
-                  <input 
-                    className="fs-form-input" 
-                    type="email" 
+                  <label className="fs-form-label" htmlFor="enquiry-email">Email *</label>
+                  <input id="enquiry-email"
+                    className="fs-form-input"
+                    type="email"
                     placeholder="john@email.com"
                     value={formData.email}
                     onChange={e => setFormData({...formData, email: e.target.value})}
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Phone *</label>
-                  <input 
-                    className="fs-form-input" 
-                    type="tel" 
+                  <label className="fs-form-label" htmlFor="enquiry-phone">Phone (optional)</label>
+                  <input id="enquiry-phone"
+                    className="fs-form-input"
+                    type="tel"
                     placeholder="04XX XXX XXX"
                     value={formData.phone}
                     onChange={e => setFormData({...formData, phone: e.target.value})}
@@ -84,8 +84,8 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 </div>
               </div>
               <div className="fs-form-group">
-                <label className="fs-form-label">Are you finance pre-approved?</label>
-                <select 
+                <label className="fs-form-label" htmlFor="enquiry-financeStatus">Are you finance pre-approved?</label>
+                <select id="enquiry-financeStatus"
                   className="fs-form-select"
                   value={formData.financeStatus}
                   onChange={e => setFormData({...formData, financeStatus: e.target.value})}
@@ -97,9 +97,9 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 </select>
               </div>
               <div className="fs-form-group">
-                <label className="fs-form-label">Message</label>
-                <textarea 
-                  className="fs-form-textarea" 
+                <label className="fs-form-label" htmlFor="enquiry-message">Message</label>
+                <textarea id="enquiry-message"
+                  className="fs-form-textarea"
                   placeholder="I'm interested in this aircraft. Is it available for viewing?"
                   value={formData.message}
                   onChange={e => setFormData({...formData, message: e.target.value})}
@@ -110,7 +110,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 <Turnstile onToken={setTurnstileToken} action="enquiry" />
               </div>
               {sendError && (
-                <div style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--fs-radius-sm)", marginBottom: 12, fontSize: 13, color: "#dc2626" }}>
+                <div role="alert" style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--fs-radius-sm)", marginBottom: 12, fontSize: 13, color: "#dc2626" }}>
                   {sendError}
                 </div>
               )}
@@ -123,6 +123,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     setSendError("Please fill in your name, email, and message.");
                     return;
                   }
+                  if (!/^\S+@\S+\.\S+$/.test(formData.email.trim())) { setSendError('Enter a valid email address.'); return; }
                   setSending(true);
                   setSendError(null);
                   try {
@@ -147,6 +148,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     const json = await res.json();
                     if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to send enquiry.');
                     setSent(true);
+                    requestAnimationFrame(() => dialogRef.current?.querySelector('[data-autofocus]')?.focus());
                     track('enquiry_submit', { id: listing.id, finance: !!formData.financeStatus });
                   } catch (err) {
                     setSendError(err.message || "Failed to send enquiry. Please try again.");
@@ -157,7 +159,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
               >
                 {sending ? "Sending..." : "Send Enquiry"}
               </button>
-              <p style={{ fontSize: 11, color: "var(--fs-gray-400)", marginTop: 16, textAlign: "center" }}>
+              <p style={{ fontSize: 11, color: "var(--fs-ink-3)", marginTop: 16, textAlign: "center" }}>
                 By submitting, you agree to our Terms and Privacy Policy. Your details will be shared with the seller.
               </p>
         </div>

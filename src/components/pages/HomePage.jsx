@@ -2,6 +2,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Icons } from '../Icons';
+import HomeDiscovery from '../HomeDiscovery';
+import SupportPanel from '../SupportPanel';
+import DealerAvatar from '../DealerAvatar';
 import ListingCard from '../ListingCard';
 import AircraftImage from '../AircraftImage';
 import HeroSearchPro from '../hero/HeroSearchPro';
@@ -82,12 +85,11 @@ const RecentSearchesRail = ({ recentSearches, onRun, onClear }) => {
       mutedLabel={hasRecent ? null : 'Suggested'}
       action={hasRecent ? <button type="button" className="fs-home-thin-action" onClick={onClear}>Clear</button> : <span className="fs-home-thin-action is-muted">Builds as you search</span>}
     >
-      <div className="fs-recent-search-row" role="list" aria-label={hasRecent ? 'Recent aircraft searches' : 'Suggested aircraft searches'}>
+      <div className="fs-recent-search-row" role="group" aria-label={hasRecent ? 'Recent aircraft searches' : 'Suggested aircraft searches'}>
         {cards.map((item) => (
           <button
             key={item.id || item.label}
             type="button"
-            role="listitem"
             className="fs-recent-search-card"
             onClick={() => onRun(item)}
           >
@@ -107,13 +109,13 @@ const SavedAircraftRail = ({ savedListings = [], onBrowse }) => {
     <ThinSectionShell
       title="Saved aircraft"
       action={savedPreview.length > 0
-        ? <Link href="/dashboard" className="fs-home-thin-action">View saved</Link>
+        ? <Link href="/dashboard?tab=saved" className="fs-home-thin-action">View saved</Link>
         : <button type="button" className="fs-home-thin-action" onClick={onBrowse}>Browse aircraft</button>}
     >
       {savedPreview.length > 0 ? (
-        <div className="fs-saved-aircraft-row" role="list" aria-label="Saved aircraft">
+        <div className="fs-saved-aircraft-row" role="group" aria-label="Saved aircraft">
           {savedPreview.map((listing) => (
-            <Link key={listing.id} href={`/listings/${listing.id}`} className="fs-saved-aircraft-card" role="listitem">
+            <Link key={listing.id} href={`/listings/${listing.id}`} className="fs-saved-aircraft-card">
               <AircraftImage listing={listing} size="sm" className="fs-saved-aircraft-thumb" />
               <div className="fs-saved-aircraft-copy">
                 <div className="fs-saved-aircraft-title">{listing.title}</div>
@@ -128,7 +130,7 @@ const SavedAircraftRail = ({ savedListings = [], onBrowse }) => {
         <div className="fs-saved-empty-strip">
           <span className="fs-saved-empty-icon">{Icons.heart}</span>
           <div>
-            <strong>Save aircraft to compare and revisit later.</strong>
+            <strong>Keep your next aircraft in sight.</strong>
             <span> Your shortlist will appear here when you start saving listings.</span>
           </div>
         </div>
@@ -153,7 +155,7 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
   const { aircraft: latestFromDB, loading: latestLoading } = useLatestAircraft();
   const { dealers: dealersFromDB } = useDealers();
   const { articles: newsFromDB } = useNews(3);
-  const { total: clientTotal } = useAircraft({});
+  const { total: clientTotal } = useAircraft({ page: 1, pageSize: 1 });
 
   const featured = hasServerData ? initialHomeData.featured : featuredFromDB;
   const latest = hasServerData ? initialHomeData.latest : latestFromDB;
@@ -252,6 +254,7 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
         </div>
       </section>
 
+      <HomeDiscovery />
       <div className="fs-home-utility-stack">
         <RecentSearchesRail recentSearches={recentSearches} onRun={runSearch} onClear={clearRecentSearches} />
         <SavedAircraftRail savedListings={savedListings} onBrowse={() => setPage('buy')} />
@@ -301,11 +304,11 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
       {displayDealers.length > 0 && (
         <section className="fs-section">
           <div className="fs-container">
-            <SectionHead title="Verified aviation businesses" subtitle="Dealer profiles verified through FlightSales business checks." href="/dealers" linkLabel="Browse dealers" />
+            <SectionHead title="Meet the aviation businesses" subtitle="Explore dealer profiles and their available aircraft." href="/dealers" linkLabel="Browse dealers" />
             <div className="fs-home-dealer-grid">
               {displayDealers.slice(0, 6).map(d => (
                 <Link key={d.id} href={`/dealers/${d.id}`} className="fs-dealer-card fs-home-dealer-card">
-                  <div className="fs-dealer-avatar">{d.logo || d.name?.slice(0,2)?.toUpperCase()}</div>
+                  <DealerAvatar dealer={d} />
                   <div className="fs-dealer-info">
                     <div className="fs-dealer-name">{d.name}</div>
                     {d.location && <div className="fs-dealer-loc">{Icons.location} {d.location}</div>}
@@ -327,7 +330,7 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
             <SectionHead title="Aviation news" subtitle="Selected market, industry and regulatory updates." href="/news" linkLabel="All articles" />
             <div className="fs-home-news-grid">
               {displayNews.slice(0, 3).map(a => (
-                <Link key={a.id} href="/news" className="fs-news-card fs-home-news-card">
+                <Link key={a.id} href={`/news/${encodeURIComponent(a.slug || a.id)}`} className="fs-news-card fs-home-news-card">
                   <span className={`fs-news-tag ${String(a.category || '').toLowerCase()}`}>{a.category}</span>
                   <div className="fs-news-title">{a.title}</div>
                   <div className="fs-news-excerpt">{a.excerpt}</div>
@@ -338,6 +341,7 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
           </div>
         </section>
       )}
+      <div className="fs-container"><SupportPanel title="Ready to make your next move?" description="Find an aircraft that fits your flying, or introduce yours to its next owner." /></div>
     </>
   );
 };

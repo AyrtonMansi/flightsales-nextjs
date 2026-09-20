@@ -66,7 +66,7 @@ export default function AuthCallbackPage() {
   }, []);
 
   return (
-    <div
+    <main className="fs-system-state"
       style={{
         minHeight: '60vh',
         display: 'flex',
@@ -84,7 +84,7 @@ export default function AuthCallbackPage() {
             </h1>
             <p style={{ fontSize: 14, color: 'var(--fs-ink-3)', lineHeight: 1.55, marginBottom: 20 }}>
               The link may have already been used or expired. Sign-in links are
-              single-use — request a fresh one and it&apos;ll work.
+              single-use. Try signing in again or request a new link.
             </p>
             <a className="fs-detail-cta fs-detail-cta-primary" href="/login">
               Back to sign in
@@ -96,6 +96,6 @@ export default function AuthCallbackPage() {
           </p>
         )}
       </div>
-    </div>
+    </main>
   );
 }

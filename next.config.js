@@ -25,6 +25,8 @@ const contentSecurityPolicy = [
 ].join('; ') + ';';
 
 const nextConfig = {
+  // Isolate fixture builds from the main dev server and production output.
+  distDir: process.env.FLIGHTSALES_TEST_DIST_DIR || '.next',
   serverExternalPackages: ['playwright-core'],
   // Next 16 blocks cross-origin dev assets by default. Playwright runs against
   // 127.0.0.1 while Next reports localhost, so explicitly allow the loopback

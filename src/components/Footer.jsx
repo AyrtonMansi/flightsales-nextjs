@@ -6,7 +6,7 @@ const Footer = () => (
     <div className="fs-container">
       <div className="fs-footer-grid">
         <div>
-          <div className="fs-footer-brand">FlightSales</div>
+          <Link href="/" className="fs-footer-brand">FlightSales<span>.com.au</span></Link>
           <p className="fs-footer-desc">Australia's aircraft marketplace. Browse dealer and private listings across general aviation, helicopters, turboprops and more.</p>
         </div>
         <div>
@@ -15,6 +15,7 @@ const Footer = () => (
             ["Single Engine", "Single Engine Piston"],
             ["Multi Engine", "Multi Engine Piston"],
             ["Turboprop", "Turboprop"],
+            ["Jets", "Light Jet"],
             ["Helicopter", "Helicopter"],
             ["LSA / Ultralight", "LSA"],
             ["All Aircraft", null],
@@ -31,7 +32,10 @@ const Footer = () => (
         <div>
           <div className="fs-footer-heading">Services</div>
           <Link href="/sell" className="fs-footer-link">Sell Your Aircraft</Link>
-          <Link href="/dealers" className="fs-footer-link">Dealer Portal</Link>
+          <Link href="/dealers" className="fs-footer-link">Find a dealer</Link>
+          <Link href="/pricing" className="fs-footer-link">Pricing & launch access</Link>
+          <Link href="/partners" className="fs-footer-link">Aviation services</Link>
+          <Link href="/dashboard" className="fs-footer-link">Manage your aircraft</Link>
         </div>
         <div>
           <div className="fs-footer-heading">Company</div>
@@ -48,6 +52,7 @@ const Footer = () => (
           &copy; 2026 FlightSales Pty Ltd. All rights reserved.
           {process.env.NEXT_PUBLIC_FS_ABN ? <> · ABN {process.env.NEXT_PUBLIC_FS_ABN}</> : null}
         </span>
+        <a href="#main-content" className="fs-footer-top">Back to top ↑</a>
       </div>
     </div>
   </footer>

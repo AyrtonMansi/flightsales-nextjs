@@ -1,5 +1,8 @@
 'use client';
+import Link from 'next/link';
 import { useState, useEffect } from 'react';
+import { useCompare } from '../CompareProvider';
+import { showToast } from '../../lib/toast';
 import { Icons } from '../Icons';
 import AircraftImage from '../AircraftImage';
 import ListingCard from '../ListingCard';
@@ -10,10 +13,11 @@ import { useAircraft } from '../../lib/hooks';
 import { formatPriceFull, formatHours, timeAgo, isJustListed } from '../../lib/format';
 
 const ListingDetail = ({ listing, onBack, savedIds, onSave, user, onSelectDealer }) => {
+  const { items: comparedItems, toggle: toggleCompare } = useCompare();
   const [showEnquiry, setShowEnquiry] = useState(false);
   const [showReport, setShowReport] = useState(false);
-  const [showDetailedSpecs, setShowDetailedSpecs] = useState(false);
-  const { aircraft: similar } = useAircraft({ category: listing?.category, sortBy: 'newest' });
+  const [showDetailedSpecs, setShowDetailedSpecs] = useState(true);
+  const { aircraft: similar } = useAircraft({ category: listing?.category, sortBy: 'newest', page: 1, pageSize: 4 });
 
   useEffect(() => {
     if (!listing?.id) return;
@@ -24,14 +28,22 @@ const ListingDetail = ({ listing, onBack, savedIds, onSave, user, onSelectDealer
     }).catch(() => {});
   }, [listing?.id]);
 
-  if (!listing) return null;
+  if (!listing) return <section className="fs-container fs-empty-panel"><h1>Aircraft listing unavailable</h1><p>This page may have moved or the listing may no longer be available.</p><Link className="fs-btn fs-btn-primary" href="/buy">Browse aircraft</Link></section>;
   const l = listing;
   const rawDealer = l.dealer;
   const dealerName = (rawDealer && typeof rawDealer === 'object') ? rawDealer.name : (typeof rawDealer === 'string' ? rawDealer : null);
   const dealerObj = (rawDealer && typeof rawDealer === 'object') ? rawDealer : (dealerName ? { name: dealerName } : {});
   const dealerVerified = !!(rawDealer && typeof rawDealer === 'object' && rawDealer.verified === true);
-  const canOpenDealer = !!(onSelectDealer && (dealerObj.id || dealerObj.name));
+  const canOpenDealer = !!(onSelectDealer && dealerObj.id);
   const isSaved = savedIds.has(l.id);
+  const inComparison = comparedItems.some(item => item.id === l.id);
+  const share = async () => {
+    try {
+      const url = `${window.location.origin}/listings/${l.id}`;
+      if (navigator.share) await navigator.share({ title: l.title, url });
+      else { await navigator.clipboard.writeText(url); showToast('Listing link copied'); }
+    } catch (error) { if (error.name !== 'AbortError') showToast('Copy the listing address from your browser to share it.'); }
+  };
 
   const aircraftSpecs = [
     ["Year", l.year],
@@ -103,7 +115,7 @@ const ListingDetail = ({ listing, onBack, savedIds, onSave, user, onSelectDealer
             <div className="fs-detail-specs" style={{ marginBottom: 20 }}>
               <h3>Aircraft details</h3>
               {aircraftSpecs.map(([label, value]) => (
-                <div key={label} className="fs-detail-spec-row"><span className="fs-detail-spec-label">{label}</span><span className="fs-detail-spec-value">{value}</span></div>
+                <div key={label} className="fs-detail-spec-row"><span className="fs-detail-spec-label">{label}</span><span className="fs-detail-spec-value">{value ?? 'Not supplied'}</span></div>
               ))}
               <p style={{ fontSize: 11, color: 'var(--fs-ink-4)', lineHeight: 1.5, marginTop: 12 }}>
                 Listing information is supplied by the seller. Registration shown here is not proof of current registration, ownership, airworthiness or title. Verify records independently before transacting.
@@ -122,7 +134,7 @@ const ListingDetail = ({ listing, onBack, savedIds, onSave, user, onSelectDealer
                   <span style={{ fontSize: 12, color: "var(--fs-ink-3)", fontWeight: 500 }}>{showDetailedSpecs ? "Hide" : `Show ${detailSpecs.length} specs`}</span>
                 </button>
                 {showDetailedSpecs && detailSpecs.map(([label, value]) => (
-                  <div key={label} className="fs-detail-spec-row"><span className="fs-detail-spec-label">{label}</span><span className="fs-detail-spec-value" style={{ color: String(value).startsWith('✓') ? "var(--fs-green)" : undefined }}>{value}</span></div>
+                  <div key={label} className="fs-detail-spec-row"><span className="fs-detail-spec-label">{label}</span><span className="fs-detail-spec-value" style={{ color: String(value).startsWith('✓') ? "var(--fs-green)" : undefined }}>{value ?? 'Not supplied'}</span></div>
                 ))}
               </div>
             )}
@@ -143,6 +155,7 @@ const ListingDetail = ({ listing, onBack, savedIds, onSave, user, onSelectDealer
               <button className="fs-detail-cta fs-detail-cta-primary" onClick={() => setShowEnquiry(true)}>{Icons.mail}&nbsp; Contact seller</button>
               <button className="fs-detail-cta fs-detail-cta-secondary" onClick={() => onSave(l.id)}>{isSaved ? Icons.heartFull : Icons.heart}&nbsp; {isSaved ? "Saved ✓" : "Save to watchlist"}</button>
 
+              <div className="fs-detail-actions"><button type="button" onClick={() => toggleCompare(l)} aria-pressed={inComparison}>{inComparison ? '✓ Added to compare' : '+ Compare aircraft'}</button><button type="button" onClick={share}>Share listing ↗</button></div>
               <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--fs-line)", display: "flex", flexDirection: "column", gap: 10 }}>
                 {dealerVerified && <div style={{ fontSize: 13, color: "var(--fs-ink-2)", display: "flex", alignItems: "center", gap: 8, fontWeight: 500 }}><span style={{ color: "var(--fs-green)" }}>{Icons.check}</span> Dealer profile verified</div>}
                 {l.seller?.abn_verified_at && <div style={{ fontSize: 13, color: "var(--fs-ink-2)", display: "flex", alignItems: "center", gap: 8, fontWeight: 500 }}><span style={{ color: "var(--fs-green)" }}>{Icons.check}</span> Business ABN checked against ABR public data</div>}

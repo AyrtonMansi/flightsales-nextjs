@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Icons } from '../Icons';
 
 const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, loginDemo }) => {
@@ -13,6 +13,12 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
   const [error, setError] = useState(null);
   const [registerSuccess, setRegisterSuccess] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reset') === '1') setMode('forgot');
+    else if (params.get('mode') === 'register') setMode('register');
+  }, []);
 
   const handleGoogleAuth = async () => {
     setLoading(true);
@@ -45,7 +51,8 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
     try {
       if (mode === 'login') {
         await signIn(email, password);
-        setPage('dashboard');
+        const target = new URLSearchParams(window.location.search).get('next');
+        setPage(target === '/sell' ? 'sell' : 'dashboard');
       } else if (mode === 'register') {
         if (password.length < 8) throw new Error('Password must be at least 8 characters.');
         await signUp(email, password, {
@@ -161,7 +168,7 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
             )}
           </button>
 
-          <div style={{ textAlign: "center", color: "var(--fs-gray-400)", fontSize: 13, margin: "20px 0", position: "relative" }}>
+          <div style={{ textAlign: "center", color: "var(--fs-ink-3)", fontSize: 13, margin: "20px 0", position: "relative" }}>
             <span style={{ background: "white", padding: "0 12px", position: "relative", zIndex: 1 }}>or continue with email</span>
             <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 1, background: "var(--fs-gray-200)" }} />
           </div>
@@ -216,9 +223,11 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
             {mode === 'register' && (
               <>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Account Type *</label>
-                  <div className="fs-grid-2">
-                    <div
+                  <p id="auth-account-type-label" className="fs-form-label">Account Type *</p>
+                  <div className="fs-grid-2" role="group" aria-labelledby="auth-account-type-label">
+                    <button
+                      type="button"
+                      aria-pressed={accountType === 'private'}
                       onClick={() => setAccountType('private')}
                       style={{ 
                         padding: "14px 12px", 
@@ -243,9 +252,11 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
                       <span style={{ fontSize: 14, fontWeight: accountType === 'private' ? 600 : 400, color: accountType === 'private' ? "var(--fs-ink)" : "var(--fs-gray-700)" }}>
                         Private Seller
                       </span>
-                      <span style={{ fontSize: 11, color: "var(--fs-gray-400)" }}>Individual owner</span>
-                    </div>
-                    <div
+                      <span style={{ fontSize: 11, color: "var(--fs-ink-3)" }}>Individual owner</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={accountType === 'business'}
                       onClick={() => setAccountType('business')}
                       style={{ 
                         padding: "14px 12px", 
@@ -273,8 +284,8 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
                       <span style={{ fontSize: 14, fontWeight: accountType === 'business' ? 600 : 400, color: accountType === 'business' ? "var(--fs-ink)" : "var(--fs-gray-700)" }}>
                         Dealer
                       </span>
-                      <span style={{ fontSize: 11, color: "var(--fs-gray-400)" }}>Business account</span>
-                    </div>
+                      <span style={{ fontSize: 11, color: "var(--fs-ink-3)" }}>Business account</span>
+                    </button>
                   </div>
                   <input type="hidden" name="accountType" value={accountType} />
                 </div>
@@ -424,8 +435,8 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
           )}
 
           {mode === 'register' && !registerSuccess && (
-            <p style={{ fontSize: 12, textAlign: "center", marginTop: 20, color: "var(--fs-gray-400)", lineHeight: 1.6, padding: "0 16px" }}>
-              By creating an account, you agree to our Terms of Service and Privacy Policy.
+            <p style={{ fontSize: 12, textAlign: "center", marginTop: 20, color: "var(--fs-ink-3)", lineHeight: 1.6, padding: "0 16px" }}>
+              By creating an account, you agree to our <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.
               <br />Dealer accounts require verification before listings go live.
             </p>
           )}

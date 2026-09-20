@@ -1,5 +1,5 @@
 'use client';
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Icons } from '../Icons';
 import { createListing, uploadImage } from '../../lib/hooks';
 import { MANUFACTURERS, CATEGORIES, STATES, CONDITIONS } from '../../lib/constants';
@@ -11,6 +11,7 @@ import AbnVerifyCard from '../dealer/AbnVerifyCard';
 import { showToast } from '../../lib/toast';
 import { calculateListingFee, fmtAud } from '../../lib/pricing';
 import { processImages } from '../../lib/imageProcessing';
+import SellerWelcome from '../sell/SellerWelcome';
 import HeroCropper from '../sell/HeroCropper';
 
 const SellPage = ({ user, setPage }) => {
@@ -18,6 +19,8 @@ const SellPage = ({ user, setPage }) => {
   // auth state. The signed-out gate below renders conditionally AFTER all
   // hooks have been declared (Rules of Hooks).
   const [step, setStep] = useState(1);
+  const stepHeadingRef = useRef(null);
+  useEffect(() => { if (step > 1) stepHeadingRef.current?.focus(); }, [step]);
   const [submitting, setSubmitting] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState(false);
   const [submitError, setSubmitError] = useState(null);
@@ -94,71 +97,22 @@ const SellPage = ({ user, setPage }) => {
     );
   }
 
-  // Signed-out gate
-  if (!user) {
-    return (
-      <>
-        <div className="fs-about-hero">
-          <div className="fs-container">
-            <h1 style={{ fontSize: 44 }}>Sell Your Aircraft</h1>
-            <p style={{ color: "var(--fs-ink-3)", marginTop: 8, fontSize: 16 }}>Reach thousands of qualified buyers across Australia</p>
-          </div>
-        </div>
-        <section className="fs-section">
-          <div className="fs-container" style={{ maxWidth: 480, margin: "0 auto" }}>
-            <div className="fs-detail-specs" style={{ textAlign: 'center', padding: '48px 32px' }}>
-              <div style={{
-                width: 80,
-                height: 80,
-                borderRadius: '50%',
-                background: 'var(--fs-bg-2)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 24px',
-                fontSize: 36
-              }}>
-                {Icons.user}
-              </div>
-              <h3 style={{ fontSize: 22, fontWeight: 700, marginBottom: 12 }}>Sign in to List Your Aircraft</h3>
-              <p style={{ fontSize: 14, color: 'var(--fs-gray-500)', marginBottom: 24 }}>
-                Create an account or sign in to list your aircraft for sale.
-                It's free to create a basic listing.
-              </p>
-              <button
-                className="fs-form-submit"
-                onClick={() => setPage('login')}
-                style={{ maxWidth: 280, margin: '0 auto 12px' }}
-              >
-                Sign In / Create Account
-              </button>
-              <button
-                className="fs-detail-cta fs-detail-cta-secondary"
-                onClick={() => setPage('buy')}
-                style={{ maxWidth: 280, margin: '0 auto' }}
-              >
-                Browse Aircraft Instead
-              </button>
-            </div>
-          </div>
-        </section>
-      </>
-    );
-  }
+  // Signed-out introduction retains the existing authenticated listing wizard.
+  if (!user) return <SellerWelcome />;
 
   const lookupCASA = async () => {
     const rego = formData.rego.toUpperCase().trim();
-    
+
     // Validate format
     if (!rego.match(/^VH-[A-Z]{3}$/)) {
       setLookupError('Invalid format. Use VH-ABC (3 letters after VH-)');
       return;
     }
-    
+
     setIsLookingUp(true);
     setLookupError(null);
     setAutoFilled(false);
-    
+
     try {
       const response = await fetch(`/api/casa-lookup?rego=${rego}`);
       const data = await response.json();
@@ -226,10 +180,12 @@ const SellPage = ({ user, setPage }) => {
     if (!formData.manufacturer) errors.push('Manufacturer is required');
     if (!formData.model) errors.push('Model is required');
     if (!formData.year) errors.push('Year is required');
+    else if (!Number.isInteger(Number(formData.year)) || Number(formData.year) < 1900 || Number(formData.year) > new Date().getFullYear() + 1) errors.push('Enter a valid aircraft year');
     if (!formData.category) errors.push('Category is required');
     if (!formData.rego) errors.push('Registration is required');
     if (!formData.condition) errors.push('Condition is required');
     if (!formData.price) errors.push('Price is required');
+    else if (!Number.isFinite(Number(formData.price)) || Number(formData.price) < 0) errors.push('Enter a valid asking price');
     if (!formData.state) errors.push('Location is required');
     return errors;
   };
@@ -238,6 +194,8 @@ const SellPage = ({ user, setPage }) => {
     const errors = [];
     if (!formData.ttaf) errors.push('Total Time Airframe is required');
     if (!formData.eng_hours) errors.push('Engine Hours is required');
+    if ([formData.ttaf, formData.eng_hours].some(value => value && (!Number.isFinite(Number(value)) || Number(value) < 0))) errors.push('Hours must be zero or more');
+    if (!formData.description.trim()) errors.push('Description is required');
     return errors;
   };
 
@@ -258,7 +216,7 @@ const SellPage = ({ user, setPage }) => {
       <div className="fs-about-hero fs-sell-hero">
         <div className="fs-container">
           <h1 style={{ fontSize: 44 }}>Sell Your Aircraft</h1>
-          <p style={{ color: "var(--fs-ink-3)", marginTop: 8, fontSize: 16 }}>Reach thousands of qualified buyers across Australia</p>
+          <p style={{ color: "var(--fs-ink-3)", marginTop: 8, fontSize: 16 }}>Show buyers the details that matter, from specifications to clear aircraft photos.</p>
         </div>
       </div>
       <section className="fs-section">
@@ -286,29 +244,29 @@ const SellPage = ({ user, setPage }) => {
               );
             })}
           </div>
-          
+
           {step === 1 && (
             <div className="fs-detail-specs" style={{ boxShadow: "var(--fs-shadow-md)" }}>
               <h3 style={{ fontSize: 18, marginBottom: 24 }}>Step 1: Aircraft Details</h3>
-              
+
               {errors.length > 0 && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 'var(--fs-radius-sm)', padding: '12px 16px', marginBottom: '20px' }}>
+                <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 'var(--fs-radius-sm)', padding: '12px 16px', marginBottom: '20px' }}>
                   <p style={{ fontSize: 13, color: '#dc2626', fontWeight: 600, marginBottom: 8 }}>Please fix the following:</p>
                   <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, color: '#dc2626' }}>
                     {errors.map((err, i) => <li key={i}>{err}</li>)}
                   </ul>
                 </div>
               )}
-              
+
               {/* CASA Rego Lookup - SLIMLINE */}
               <div style={{ marginBottom: 24 }}>
-                <label className="fs-form-label" htmlFor="sell-rego">Aircraft Registration</label>
+                <label className="fs-form-label" htmlFor="sell-rego-lookup">Aircraft Registration</label>
                 <p style={{ fontSize: 12, color: 'var(--fs-ink-3)', margin: '4px 0 8px' }}>
                   Three letters after VH- (e.g. VH-DMK). We pull year, make, model, and MTOW from the CASA register.
                 </p>
                 <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                   <input
-                    id="sell-rego"
+                    id="sell-rego-lookup"
                     className="fs-form-input"
                     placeholder="VH-ABC"
                     value={formData.rego}
@@ -333,19 +291,19 @@ const SellPage = ({ user, setPage }) => {
                     {isLookingUp ? 'Looking up…' : 'Lookup'}
                   </button>
                 </div>
-                
+
                 {lookupError && (
                   <p style={{ fontSize: 12, color: 'var(--fs-red)', marginTop: 8 }}>
                     {lookupError} — <button type="button" onClick={() => setShowManualForm(true)} style={{ textDecoration: 'underline', textUnderlineOffset: 2, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--fs-red)', font: 'inherit' }}>enter manually</button>
                   </p>
                 )}
-                
+
                 {autoFilled && (
                   <p style={{ fontSize: 12, color: 'var(--fs-green)', marginTop: 8 }}>
                     {Icons.check} Found in CASA — details loaded below
                   </p>
                 )}
-                
+
                 {!showManualForm && !lookupError && !autoFilled && (
                   <p style={{ fontSize: 12, color: 'var(--fs-ink-3)', marginTop: 8 }}>
                     Or <button
@@ -365,23 +323,23 @@ const SellPage = ({ user, setPage }) => {
                   </p>
                 )}
               </div>
-              
+
               {/* Aircraft Details Form - Shows after lookup or manual entry */}
               {showManualForm && (
                 <>
-                  <div style={{ 
-                    display: 'flex', 
-                    alignItems: 'center', 
-                    gap: 12, 
+                  <div style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
                     marginBottom: 20,
                     paddingBottom: 16,
                     borderBottom: '1px solid var(--fs-gray-200)'
                   }}>
                     <h4 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>Aircraft Details</h4>
                     {autoFilled && (
-                      <span style={{ 
-                        fontSize: 11, 
-                        color: '#16a34a', 
+                      <span style={{
+                        fontSize: 11,
+                        color: '#16a34a',
                         background: '#dcfce7',
                         padding: '2px 8px',
                         borderRadius: 4
@@ -390,7 +348,7 @@ const SellPage = ({ user, setPage }) => {
                       </span>
                     )}
                   </div>
-                  
+
                   <div className="fs-grid-2">
                     {useCataloguePicker ? (
                       // Catalogue picker — typeahead Make then typeahead Model.
@@ -420,8 +378,8 @@ const SellPage = ({ user, setPage }) => {
                     ) : (
                       <>
                         <div className="fs-form-group">
-                          <label className="fs-form-label">Manufacturer *</label>
-                          <select
+                          <label className="fs-form-label" htmlFor="sell-manufacturer">Manufacturer *</label>
+                          <select id="sell-manufacturer"
                             className="fs-form-select"
                             value={formData.manufacturer}
                             onChange={e => handleInputChange('manufacturer', e.target.value)}
@@ -438,8 +396,8 @@ const SellPage = ({ user, setPage }) => {
                           </button>
                         </div>
                         <div className="fs-form-group">
-                          <label className="fs-form-label">Model *</label>
-                          <input
+                          <label className="fs-form-label" htmlFor="sell-model">Model *</label>
+                          <input id="sell-model"
                             className="fs-form-input"
                             placeholder="e.g. SR22T, C182T"
                             value={formData.model}
@@ -449,18 +407,18 @@ const SellPage = ({ user, setPage }) => {
                       </>
                     )}
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Year *</label>
-                  <input 
-                    className="fs-form-input" 
-                    type="number" 
+                  <label className="fs-form-label" htmlFor="sell-year">Year *</label>
+                  <input id="sell-year"
+                    className="fs-form-input"
+                    type="number"
                     placeholder="2020"
                     value={formData.year}
                     onChange={e => handleInputChange('year', e.target.value)}
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Category *</label>
-                  <select 
+                  <label className="fs-form-label" htmlFor="sell-category">Category *</label>
+                  <select id="sell-category"
                     className="fs-form-select"
                     value={formData.category}
                     onChange={e => handleInputChange('category', e.target.value)}
@@ -470,9 +428,9 @@ const SellPage = ({ user, setPage }) => {
                   </select>
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Registration *</label>
-                  <input 
-                    className="fs-form-input" 
+                  <label className="fs-form-label" htmlFor="sell-rego">Registration *</label>
+                  <input id="sell-rego"
+                    className="fs-form-input"
                     placeholder="VH-XXX"
                     value={formData.rego}
                     onChange={e => handleInputChange('rego', e.target.value.toUpperCase())}
@@ -480,8 +438,8 @@ const SellPage = ({ user, setPage }) => {
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Condition *</label>
-                  <select 
+                  <label className="fs-form-label" htmlFor="sell-condition">Condition *</label>
+                  <select id="sell-condition"
                     className="fs-form-select"
                     value={formData.condition}
                     onChange={e => handleInputChange('condition', e.target.value)}
@@ -490,18 +448,18 @@ const SellPage = ({ user, setPage }) => {
                   </select>
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Asking Price (AUD) *</label>
-                  <input 
-                    className="fs-form-input" 
-                    type="number" 
+                  <label className="fs-form-label" htmlFor="sell-price">Asking Price (AUD) *</label>
+                  <input id="sell-price"
+                    className="fs-form-input"
+                    type="number"
                     placeholder="350000"
                     value={formData.price}
                     onChange={e => handleInputChange('price', e.target.value)}
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Location (State) *</label>
-                  <select 
+                  <label className="fs-form-label" htmlFor="sell-state">Location (State) *</label>
+                  <select id="sell-state"
                     className="fs-form-select"
                     value={formData.state}
                     onChange={e => handleInputChange('state', e.target.value)}
@@ -516,13 +474,13 @@ const SellPage = ({ user, setPage }) => {
               <button className="fs-form-submit" onClick={() => handleContinue(2, validateStep1)} style={{ marginTop: 16 }}>Continue to Specs</button>
             </div>
           )}
-          
+
           {step === 2 && (
             <div className="fs-detail-specs" style={{ boxShadow: "var(--fs-shadow-md)" }}>
-              <h3 style={{ fontSize: 18 }}>Step 2: Specifications & Hours</h3>
-              
+              <h3 ref={stepHeadingRef} tabIndex={-1} style={{ fontSize: 18 }}>Step 2: Specifications & Hours</h3>
+
               {errors.length > 0 && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 'var(--fs-radius-sm)', padding: '12px 16px', marginBottom: '20px' }}>
+                <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 'var(--fs-radius-sm)', padding: '12px 16px', marginBottom: '20px' }}>
                   <p style={{ fontSize: 13, color: '#dc2626', fontWeight: 600, marginBottom: 8 }}>Please fix the following:</p>
                   <ul style={{ margin: 0, paddingLeft: 16, fontSize: 13, color: '#dc2626' }}>
                     {errors.map((err, i) => <li key={i}>{err}</li>)}
@@ -531,55 +489,55 @@ const SellPage = ({ user, setPage }) => {
               )}
               <div className="fs-grid-2" style={{ gap: 16 }}>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Total Time Airframe *</label>
-                  <input 
-                    className="fs-form-input" 
-                    type="number" 
+                  <label className="fs-form-label" htmlFor="sell-ttaf">Total Time Airframe *</label>
+                  <input id="sell-ttaf"
+                    className="fs-form-input"
+                    type="number"
                     placeholder="Hours"
                     value={formData.ttaf}
                     onChange={e => handleInputChange('ttaf', e.target.value)}
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Engine Hours (SMOH) *</label>
-                  <input 
-                    className="fs-form-input" 
-                    type="number" 
+                  <label className="fs-form-label" htmlFor="sell-eng_hours">Engine Hours (SMOH) *</label>
+                  <input id="sell-eng_hours"
+                    className="fs-form-input"
+                    type="number"
                     placeholder="Hours"
                     value={formData.eng_hours}
                     onChange={e => handleInputChange('eng_hours', e.target.value)}
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Engine Type</label>
-                  <input 
-                    className="fs-form-input" 
+                  <label className="fs-form-label" htmlFor="sell-engineType">Engine Type</label>
+                  <input id="sell-engineType"
+                    className="fs-form-input"
                     placeholder="e.g. Lycoming IO-540"
                     value={formData.engineType}
                     onChange={e => handleInputChange('engineType', e.target.value)}
                   />
                 </div>
                 <div className="fs-form-group">
-                  <label className="fs-form-label">Propeller</label>
-                  <input 
-                    className="fs-form-input" 
+                  <label className="fs-form-label" htmlFor="sell-propeller">Propeller</label>
+                  <input id="sell-propeller"
+                    className="fs-form-input"
                     placeholder="e.g. Hartzell 3-blade"
                     value={formData.propeller}
                     onChange={e => handleInputChange('propeller', e.target.value)}
                   />
                 </div>
-                <div className="fs-form-group" style={{ gridColumn: "span 2" }}>
-                  <label className="fs-form-label">Avionics</label>
-                  <input
+                <div className="fs-form-group" style={{ gridColumn: "1 / -1" }}>
+                  <label className="fs-form-label" htmlFor="sell-avionics">Avionics</label>
+                  <input id="sell-avionics"
                     className="fs-form-input"
                     placeholder="e.g. Garmin G1000 NXi, GFC700 autopilot"
                     value={formData.avionics || ''}
                     onChange={e => handleInputChange('avionics', e.target.value)}
                   />
                 </div>
-                <div className="fs-form-group" style={{ gridColumn: "span 2" }}>
-                  <label className="fs-form-label">Description *</label>
-                  <textarea
+                <div className="fs-form-group" style={{ gridColumn: "1 / -1" }}>
+                  <label className="fs-form-label" htmlFor="sell-description">Description *</label>
+                  <textarea id="sell-description"
                     className="fs-form-textarea"
                     placeholder="Describe the aircraft condition, history, notable features..."
                     style={{ minHeight: 120 }}
@@ -594,16 +552,16 @@ const SellPage = ({ user, setPage }) => {
               </div>
             </div>
           )}
-          
+
           {step === 3 && (
             <div className="fs-detail-specs" style={{ boxShadow: "var(--fs-shadow-md)" }}>
               {!user ? (
                 /* LOGIN PROMPT */
                 <div style={{ textAlign: 'center', padding: '32px 24px' }}>
-                  <div style={{ 
-                    width: 64, 
-                    height: 64, 
-                    borderRadius: '50%', 
+                  <div style={{
+                    width: 64,
+                    height: 64,
+                    borderRadius: '50%',
                     background: '#eff6ff',
                     display: 'flex',
                     alignItems: 'center',
@@ -618,38 +576,37 @@ const SellPage = ({ user, setPage }) => {
                     Create an account or sign in to submit your aircraft listing and manage your ads.
                   </p>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 280, margin: '0 auto' }}>
-                    <button 
+                    <button
                       className="fs-form-submit"
                       onClick={() => setPage && setPage('login')}
                       style={{ marginTop: 0 }}
                     >
                       Sign In / Create Account
                     </button>
-                    <button 
+                    <button
                       className="fs-detail-cta fs-detail-cta-secondary"
                       onClick={() => setStep(2)}
                     >
                       Back to Edit
                     </button>
                   </div>
-                  <p style={{ fontSize: 12, color: 'var(--fs-gray-400)', marginTop: 20 }}>
+                  <p style={{ fontSize: 12, color: 'var(--fs-ink-3)', marginTop: 20 }}>
                     Free to list. No credit card required.
                   </p>
                 </div>
               ) : (
                 /* LOGGED IN - SHOW SUBMIT FORM */
                 <>
-                  <h3 style={{ fontSize: 18 }}>Photos & Submit</h3>
+                  <h3 ref={stepHeadingRef} tabIndex={-1} style={{ fontSize: 18 }}>Step 3: Photos & Submit</h3>
                   {submitSuccess ? (
                     <div style={{ textAlign: "center", padding: "40px 24px" }}>
                       <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#d1fae5", color: "#059669", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px", fontSize: 28 }}>{Icons.check}</div>
                       <h3 style={{ fontSize: 22, fontWeight: 700, marginBottom: 8 }}>Listing Submitted!</h3>
-                      <p style={{ fontSize: 14, color: "var(--fs-gray-500)", marginBottom: 24 }}>Your listing is under review and will go live within 24 hours. You'll receive an email confirmation shortly.</p>
+                      <p style={{ fontSize: 14, color: "var(--fs-gray-500)", marginBottom: 24 }}>Your listing has been submitted for review. You can follow its status and manage the details from your dashboard.</p>
                       <button className="fs-form-submit" style={{ maxWidth: 220, margin: "0 auto" }} onClick={() => setPage('dashboard')}>Go to Dashboard</button>
                     </div>
                   ) : (
                     <>
-                      <h3 style={{ fontSize: 18 }}>Photos & Submit</h3>
                       {/* Accept HEIC in the file picker too — iPhones default to it.
                           processImages converts HEIC -> JPG in the browser before
                           upload, plus compresses every file to <= 1.5 MB and strips
@@ -674,9 +631,9 @@ const SellPage = ({ user, setPage }) => {
                         }
                       }} />
                       <div style={{ border: "2px dashed var(--fs-gray-200)", borderRadius: "var(--fs-radius)", padding: 32, textAlign: "center", marginBottom: 20 }}>
-                        <div style={{ color: "var(--fs-gray-400)", marginBottom: 8 }}>{Icons.camera}</div>
+                        <div style={{ color: "var(--fs-ink-3)", marginBottom: 8 }}>{Icons.camera}</div>
                         <p style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Upload Photos</p>
-                        <p style={{ fontSize: 12, color: "var(--fs-gray-400)" }}>Minimum 4 photos recommended. Include exterior, cockpit, panel, and engine bay.</p>
+                        <p style={{ fontSize: 12, color: "var(--fs-ink-3)" }}>Minimum 4 photos recommended. Include exterior, cockpit, panel, and engine bay.</p>
                         {uploadedImages.length > 0 && (
                           <div style={{ margin: "12px 0" }}>
                             <PhotoReorder
@@ -757,7 +714,7 @@ const SellPage = ({ user, setPage }) => {
                         );
                       })()}
                       {submitError && (
-                        <div style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--fs-radius-sm)", marginBottom: 12, fontSize: 13, color: "#dc2626" }}>{submitError}</div>
+                        <div role="alert" style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--fs-radius-sm)", marginBottom: 12, fontSize: 13, color: "#dc2626" }}>{submitError}</div>
                       )}
                       <div style={{ display: "flex", gap: 12 }}>
                         <button className="fs-detail-cta fs-detail-cta-secondary" onClick={() => setStep(2)} style={{ flex: 1 }}>Back</button>
@@ -788,8 +745,8 @@ const SellPage = ({ user, setPage }) => {
                                 price: parseInt(formData.price),
                                 state: formData.state,
                                 city: formData.city || formData.state,
-                                ttaf: parseInt(formData.ttaf) || 0,
-                                eng_hours: parseInt(formData.eng_hours) || null,
+                                ttaf: Number(formData.ttaf),
+                                eng_hours: Number(formData.eng_hours),
                                 avionics: formData.avionics,
                                 description: formData.description,
                                 images: uploadedImages,

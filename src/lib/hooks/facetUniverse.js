@@ -30,6 +30,7 @@ const FACET_COLUMNS = [
   'state',
   'country',
   'condition',
+  'ttaf',
   'engine_count',
   'engine_type',
   'engine_make',

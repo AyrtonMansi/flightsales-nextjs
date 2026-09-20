@@ -1,3 +1,4 @@
+import PageShell from '@/components/PageShell';
 export const metadata = {
   title: 'Terms of Service | FlightSales.com.au',
   description: 'Terms of Service for FlightSales.com.au, an Australian aircraft marketplace.',
@@ -9,7 +10,7 @@ const P = { marginBottom: '16px' };
 
 export default function TermsPage() {
   return (
-    <div className="fs-container" style={{ maxWidth: 820, margin: '48px auto', padding: '0 24px' }}>
+    <PageShell initialPage="terms"><article className="fs-legal-document"><div className="fs-container" style={{ maxWidth: 820, margin: '48px auto', padding: '0 24px' }}>
       <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '12px' }}>Terms of Service</h1>
       <p style={{ color: 'var(--fs-gray-500)', marginBottom: '32px' }}>Last updated: August 2026</p>
 
@@ -62,6 +63,6 @@ export default function TermsPage() {
           Launch-readiness note: these Terms should receive final Australian legal review before public commercial launch or before payment functionality is enabled.
         </div>
       </div>
-    </div>
+    </div></article></PageShell>
   );
 }

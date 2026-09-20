@@ -38,7 +38,7 @@ export async function generateMetadata({ params }) {
     };
   }
   const title = `${dealer.name} | FlightSales`;
-  const description = `${dealer.name} — verified aircraft dealer${dealer.location ? ` in ${dealer.location}` : ''}. ${dealer.speciality || ''}`.trim();
+  const description = `${dealer.name} — aircraft dealer${dealer.location ? ` in ${dealer.location}` : ''}. ${dealer.speciality || ''}`.trim();
   return {
     title,
     description,
@@ -58,17 +58,15 @@ function buildJsonLd(dealer) {
   const url = `${SITE}/dealers/${dealer.id}`;
   const data = {
     '@context': 'https://schema.org',
-    '@type': 'AutomotiveBusiness',
+    '@type': 'LocalBusiness',
     '@id': url,
     name: dealer.name,
     url,
-    description: dealer.speciality || `${dealer.name} — verified aircraft dealer`,
+    description: dealer.speciality || `${dealer.name} — aircraft dealer`,
     address: dealer.location
       ? { '@type': 'PostalAddress', addressLocality: dealer.location, addressCountry: 'AU' }
       : undefined,
-    aggregateRating: dealer.rating
-      ? { '@type': 'AggregateRating', ratingValue: dealer.rating, bestRating: 5, ratingCount: dealer.listings || 1 }
-      : undefined,
+
   };
   Object.keys(data).forEach(k => data[k] === undefined && delete data[k]);
   return data;
@@ -83,7 +81,7 @@ export default async function Page({ params }) {
       {jsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       )}
       <PageShell

@@ -10,7 +10,7 @@
 
 export default function GlobalError({ error, reset }) {
   return (
-    <html lang="en">
+    <html lang="en-AU">
       <body
         style={{
           margin: 0,
@@ -24,7 +24,7 @@ export default function GlobalError({ error, reset }) {
           fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
         }}
       >
-        <div style={{ maxWidth: 460, textAlign: 'center' }}>
+        <main style={{ maxWidth: 460, textAlign: 'center' }}>
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: '0 0 10px', letterSpacing: '-0.02em' }}>
             Something went wrong
           </h1>
@@ -48,9 +48,9 @@ export default function GlobalError({ error, reset }) {
             Reload
           </button>
           {error?.digest && (
-            <p style={{ fontSize: 11, color: '#9ca3af', marginTop: 20 }}>Reference: {error.digest}</p>
+            <p style={{ fontSize: 11, color: '#52525b', marginTop: 20 }}>Reference: {error.digest}</p>
           )}
-        </div>
+        </main>
       </body>
     </html>
   );

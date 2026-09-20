@@ -13,6 +13,7 @@ export const initialFilters = {
   conditions: [],
   minPrice: '',
   maxPrice: '',
+  maxHours: '',
   yearFrom: '',
   yearTo: '',
   dealerOnly: false,
@@ -92,6 +93,7 @@ export function countActiveTotal(state) {
   n += state.conditions.length > 0 ? 1 : 0;
   if (state.minPrice || state.maxPrice) n++;
   if (state.yearFrom || state.yearTo) n++;
+  if (state.maxHours) n++;
   if (state.dealerOnly) n++;
   if (state.privateOnly) n++;
   if (state.featuredOnly) n++;
@@ -112,6 +114,7 @@ export function toQueryFilters(state) {
     conditions: state.conditions,
     minPrice: state.minPrice || undefined,
     maxPrice: state.maxPrice || undefined,
+    maxHours: state.maxHours || undefined,
     yearFrom: state.yearFrom || undefined,
     yearTo: state.yearTo || undefined,
     cruiseMin: state.cruiseMin || undefined,
@@ -177,6 +180,7 @@ const BOOL_PARAMS = {
   logbooksComplete: 'logs', hangared: 'hangar',
 };
 const SCALAR_PARAMS = {
+  maxHours: 'hours',
   cruiseMin: 'cruise', rangeMin: 'range', usefulLoadMin: 'load', fuelBurnMax: 'fuel', ceilingMin: 'ceiling', smohMax: 'smoh',
   tboPctMin: 'tbo', ownerMaxCount: 'owners',
 };

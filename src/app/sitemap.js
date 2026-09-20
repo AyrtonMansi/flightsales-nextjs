@@ -23,6 +23,9 @@ export default async function sitemap() {
     { url: `${SITE}/news`, changeFrequency: 'weekly', priority: 0.6 },
     { url: `${SITE}/about`, changeFrequency: 'monthly', priority: 0.4 },
     { url: `${SITE}/contact`, changeFrequency: 'monthly', priority: 0.4 },
+    { url: `${SITE}/pricing`, changeFrequency: 'monthly', priority: 0.5 },
+    { url: `${SITE}/partners`, changeFrequency: 'monthly', priority: 0.5 },
+    { url: `${SITE}/refunds`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE}/terms`, changeFrequency: 'yearly', priority: 0.2 },
     { url: `${SITE}/privacy`, changeFrequency: 'yearly', priority: 0.2 },
   ].map(r => ({ ...r, lastModified: now }));
@@ -44,6 +47,9 @@ export default async function sitemap() {
         }))
       );
     }
+
+    const { data: articles } = await supabase.from('news_articles').select('id, slug, date').eq('published', true);
+    if (Array.isArray(articles)) dynamicRoutes.push(...articles.map(a => ({ url: `${SITE}/news/${encodeURIComponent(a.slug || a.id)}`, changeFrequency: 'monthly', priority: 0.6 })));
 
     const { data: dealers } = await supabase
       .from('dealers')

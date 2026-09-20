@@ -2,6 +2,7 @@
 import { supabase } from '../lib/supabase';
 import { useState } from 'react';
 import { showToast } from '../lib/toast';
+import { isVerified } from '../lib/emailVerified';
 
 // Inline gate that renders ONLY when the supplied user object exists but
 // has no email_confirmed_at timestamp. Wraps a child slot — if the gate
@@ -17,15 +18,6 @@ import { showToast } from '../lib/toast';
 // The check is `user.email_confirmed_at` (Supabase auth user). Some
 // older sessions store it as `email_verified` in app_metadata — we
 // fall back to either source.
-function isVerified(user) {
-  if (!user) return true; // not logged in — caller handles separately
-  if (user.email_confirmed_at) return true;
-  if (user.confirmed_at) return true;
-  if (user.app_metadata?.email_verified) return true;
-  if (user.user_metadata?.email_verified) return true;
-  return false;
-}
-
 export default function EmailVerifyGate({ user, children }) {
   const [resending, setResending] = useState(false);
 

@@ -7,6 +7,7 @@ import { ErrorBoundary } from './ui/ErrorBoundary';
 // — server components can import + render a client component but cannot embed
 // 'use client' inline alongside generateMetadata.
 export default function PageShell({
+  children,
   initialPage = 'home',
   initialListing = null,
   initialListingId = null,
@@ -23,7 +24,7 @@ export default function PageShell({
         initialDealer={initialDealer}
         initialDealerId={initialDealerId}
         initialHomeData={initialHomeData}
-      />
+      >{children}</FlightSalesApp>
     </ErrorBoundary>
   );
 }

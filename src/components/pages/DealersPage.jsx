@@ -1,10 +1,12 @@
 'use client';
+import PageIntro from '../PageIntro';
 import { useMemo, useState } from 'react';
+import DealerAvatar from '../DealerAvatar';
 import { Icons } from '../Icons';
 import { useDealers } from '../../lib/hooks';
 
 const DealersPage = ({ onSelectDealer, setPage }) => {
-  const { dealers: dealersFromDB, loading } = useDealers();
+  const { dealers: dealersFromDB, loading, error } = useDealers();
   const [query, setQuery] = useState('');
 
   const dealers = useMemo(() => {
@@ -19,15 +21,7 @@ const DealersPage = ({ onSelectDealer, setPage }) => {
 
   return (
     <>
-      <div className="fs-about-hero">
-        <div className="fs-container">
-          <h1 style={{ fontSize: 44 }}>Aircraft dealers</h1>
-          <p style={{ color: 'var(--fs-ink-3)', marginTop: 8, fontSize: 16, maxWidth: 620 }}>
-            Find aviation businesses with active FlightSales profiles and browse their aircraft inventory.
-          </p>
-        </div>
-      </div>
-
+      <PageIntro eyebrow="Aircraft dealers" title="Find your aviation people." description="Explore aviation businesses, discover their inventory and start a conversation." />
       <section className="fs-section">
         <div className="fs-container">
           {!loading && dealersFromDB.length > 0 && (
@@ -44,7 +38,8 @@ const DealersPage = ({ onSelectDealer, setPage }) => {
             </div>
           )}
 
-          {!loading && dealersFromDB.length === 0 && (
+          {error && <div className="fs-empty-panel" role="alert"><h2>The dealer directory is temporarily unavailable</h2><p>Please try again shortly.</p><button className="fs-btn fs-btn-secondary" onClick={() => window.location.reload()}>Try again</button></div>}
+          {!loading && !error && dealersFromDB.length === 0 && (
             <div style={{ padding: '48px 0', borderTop: '1px solid var(--fs-line)', borderBottom: '1px solid var(--fs-line)' }}>
               <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>No dealer profiles are live yet</h3>
               <p style={{ fontSize: 14, color: 'var(--fs-ink-3)', maxWidth: 520, lineHeight: 1.6 }}>
@@ -59,7 +54,7 @@ const DealersPage = ({ onSelectDealer, setPage }) => {
             </div>
           )}
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 14 }}>
+          <div className="fs-directory-grid">
             {loading ? [1, 2, 3, 4, 5, 6].map(i => (
               <div key={i} className="fs-card-skeleton" style={{ height: 150 }} />
             )) : dealers.map(d => {
@@ -73,7 +68,7 @@ const DealersPage = ({ onSelectDealer, setPage }) => {
                   style={{ width: '100%', cursor: 'pointer', textAlign: 'left', font: 'inherit', color: 'inherit' }}
                   aria-label={`View ${d.name}`}
                 >
-                  <div className="fs-dealer-avatar" style={{ width: 56, height: 56, fontSize: 16 }}>{d.logo || d.name?.slice(0,2)?.toUpperCase()}</div>
+                  <DealerAvatar dealer={d} style={{ width: 56, height: 56, fontSize: 16 }} />
                   <div className="fs-dealer-info" style={{ minWidth: 0 }}>
                     <div className="fs-dealer-name" style={{ fontSize: 17 }}>{d.name}</div>
                     {d.location && <div className="fs-dealer-loc">{Icons.location} {d.location}</div>}

@@ -52,7 +52,7 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: '#FFFFFF', fontFamily: "'Inter', system-ui, sans-serif" }}>
+    <main className="fs-reset-page" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, background: '#FFFFFF', fontFamily: "'Inter', system-ui, sans-serif" }}>
       <div style={{ width: '100%', maxWidth: 440, padding: 32, border: '1px solid #EEEEEE', borderRadius: 12 }}>
         <h1 style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.04em', marginBottom: 8, color: '#000' }}>Set a new password</h1>
         <p style={{ fontSize: 14, color: '#545454', marginBottom: 24, lineHeight: 1.5 }}>Choose a secure password — at least 8 characters.</p>
@@ -97,11 +97,12 @@ export default function ResetPasswordPage() {
           </div>
         ) : (
           <form onSubmit={handleSubmit}>
-            {error && <p style={{ fontSize: 13, color: '#E11900', marginBottom: 12 }}>{error}</p>}
+            {error && <p role="alert" style={{ fontSize: 13, color: '#E11900', marginBottom: 12 }}>{error}</p>}
             <div style={{ marginBottom: 14 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>New password</label>
+              <label htmlFor="reset-password" style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>New password</label>
               <input
                 type="password"
+                id="reset-password" autoComplete="new-password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 required
@@ -112,9 +113,10 @@ export default function ResetPasswordPage() {
               />
             </div>
             <div style={{ marginBottom: 16 }}>
-              <label style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Confirm password</label>
+              <label htmlFor="reset-confirm" style={{ display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 6 }}>Confirm password</label>
               <input
                 type="password"
+                id="reset-confirm" autoComplete="new-password"
                 value={confirm}
                 onChange={e => setConfirm(e.target.value)}
                 required
@@ -134,6 +136,6 @@ export default function ResetPasswordPage() {
           </form>
         )}
       </div>
-    </div>
+    </main>
   );
 }

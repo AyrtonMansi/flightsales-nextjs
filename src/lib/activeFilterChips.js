@@ -70,6 +70,7 @@ const BOOL_FIELDS = [
 ];
 
 const SCALAR_FIELDS = [
+  { field: 'maxHours', label: (v) => `Total airframe hours ≤ ${v}` },
   { field: 'cruiseMin', label: (v) => `Cruise ≥ ${v} kts` },
   { field: 'rangeMin', label: (v) => `Range ≥ ${v} NM` },
   { field: 'usefulLoadMin', label: (v) => `Useful load ≥ ${v} kg` },

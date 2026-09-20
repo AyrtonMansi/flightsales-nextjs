@@ -1,5 +1,7 @@
 'use client';
+import Link from 'next/link';
 import { useState } from 'react';
+import DealerAvatar from '../DealerAvatar';
 import { Icons } from '../Icons';
 import { useAircraft, submitLead } from '../../lib/hooks';
 import ListingCard from '../ListingCard';
@@ -11,7 +13,7 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
   const [contactErr, setContactErr] = useState(null);
   const [contactForm, setContactForm] = useState({ name: '', email: '', phone: '', message: `Hi, I'd like to know more about the aircraft you have available at ${dealer?.name || 'your dealership'}.` });
 
-  if (!dealer) return null;
+  if (!dealer) return <section className="fs-container fs-empty-panel"><h1>Dealer profile unavailable</h1><p>This page may have moved or the listing may no longer be available.</p><Link className="fs-btn fs-btn-primary" href="/dealers">Browse dealers</Link></section>;
   const listings = dealerListings;
   const isVerifiedDealer = dealer.verified === true;
 
@@ -40,7 +42,7 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
             </button>
           )}
           <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
-            <div className="fs-dealer-avatar" style={{ width: 80, height: 80, fontSize: 22, borderRadius: 16 }}>{dealer.logo || dealer.name?.slice(0,2)?.toUpperCase()}</div>
+            <DealerAvatar dealer={dealer} style={{ width: 80, height: 80, fontSize: 22, borderRadius: 16 }} />
             <div style={{ flex: 1, minWidth: 220 }}>
               <h1 style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-0.04em", marginBottom: 8 }}>{dealer.name}</h1>
               <div style={{ display: "flex", gap: 16, flexWrap: "wrap", fontSize: 14, color: "var(--fs-ink-3)", fontWeight: 500 }}>
@@ -85,11 +87,11 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
             <div>
               <div style={{ position: "sticky", top: 88, background: "var(--fs-white)", border: "1px solid var(--fs-line)", borderRadius: "var(--fs-radius)", padding: 24 }}>
                 <h3 style={{ fontSize: 18, fontWeight: 700, letterSpacing: "-0.02em", marginBottom: 6 }}>Contact {dealer.name}</h3>
-                <p style={{ fontSize: 13, color: "var(--fs-ink-3)", marginBottom: 16 }}>Your enquiry is sent through FlightSales to the dealer.</p>
+                <p style={{ fontSize: 13, color: "var(--fs-ink-3)", marginBottom: 16 }}>Our team can help connect you with this dealer.</p>
                 {contactSent ? (
                   <div style={{ padding: "20px 16px", background: "var(--fs-bg-2)", borderRadius: "var(--fs-radius)", textAlign: "center" }}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: "var(--fs-ink)" }}>{Icons.check} Message sent</div>
-                    <p style={{ fontSize: 13, color: "var(--fs-ink-3)", marginTop: 6 }}>Your enquiry has been delivered. Response timing is set by the dealer.</p>
+                    <p style={{ fontSize: 13, color: "var(--fs-ink-3)", marginTop: 6 }}>Your enquiry has been received by FlightSales. Our team will help with the next step.</p>
                   </div>
                 ) : (
                   <form onSubmit={handleContact} noValidate>

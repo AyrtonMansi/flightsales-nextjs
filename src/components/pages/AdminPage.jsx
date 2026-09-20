@@ -99,6 +99,16 @@ const AdminPage = ({ user, setPage, signOut }) => {
                 type="button"
                 role="tab"
                 aria-selected={activeTab === tab.id}
+                tabIndex={activeTab === tab.id ? 0 : -1}
+                onKeyDown={event => {
+                  const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+                  if (!keys.includes(event.key)) return;
+                  event.preventDefault();
+                  const current = tabs.findIndex(item => item.id === tab.id);
+                  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+                  setActiveTab(tabs[next].id);
+                  document.getElementById(`admin-tab-${tabs[next].id}`)?.focus();
+                }}
                 aria-controls={`admin-panel-${tab.id}`}
                 className={`fs-admin-tab${activeTab === tab.id ? ' on' : ''}`}
                 onClick={() => setActiveTab(tab.id)}

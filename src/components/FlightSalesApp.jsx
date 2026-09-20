@@ -107,6 +107,7 @@ const getCategoryDisplayName = (category) => {
 
 // --- APP ---
 export default function FlightSalesApp({
+  children,
   initialPage = "home",
   initialListing = null,
   initialListingId = null,
@@ -115,11 +116,20 @@ export default function FlightSalesApp({
   initialHomeData = null,
 } = {}) {
   const [page, setPage] = useState(initialPage);
+  useEffect(() => {
+    if (page === initialPage) return;
+    const titles = { home: 'Australia’s aircraft marketplace', buy: 'Aircraft for sale', sell: 'Sell your aircraft', dealers: 'Aircraft dealers', news: 'Aviation news', about: 'About FlightSales', contact: 'Contact us', login: 'Sign in', dashboard: 'My FlightSales', admin: 'Operations', pricing: 'Pricing', partners: 'Aviation services', refunds: 'Refunds & cancellations' };
+    if (titles[page]) document.title = `${titles[page]} | FlightSales`;
+  }, [page, initialPage]);
   // Which dashboard tab to land on. Lifted up from DashboardPage so the
   // Nav dropdown / mobile drawer can deep-link to a specific tab
   // (Saved → 'saved', My listings → 'listings') rather than always
   // dumping the user on Overview.
   const [dashboardTab, setDashboardTab] = useState('overview');
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get('tab');
+    if (['overview', 'saved', 'listings', 'enquiries', 'profile'].includes(tab)) setDashboardTab(tab);
+  }, []);
   // Seed selected entities from server-side props when the route provides them
   // (e.g. /listings/[id] passes the full listing). Falls back to a client fetch
   // when only an id was given.
@@ -184,6 +194,9 @@ export default function FlightSalesApp({
       if (path === "/contact") return setPage("contact");
       if (path === "/partners") return setPage("partners");
       if (path === "/pricing") return setPage("pricing");
+      if (path === "/refunds") return setPage("refunds");
+      // Server-rendered content routes need the router to restore their content.
+      if (["/terms", "/privacy"].includes(path) || path.startsWith("/news/")) window.location.reload();
     };
     window.addEventListener("popstate", handlePop);
     return () => window.removeEventListener("popstate", handlePop);
@@ -193,6 +206,8 @@ export default function FlightSalesApp({
   const user = authUser ? {
     id: authUser.id,
     email: authUser.email,
+    email_confirmed_at: authUser.email_confirmed_at,
+    app_metadata: authUser.app_metadata,
     full_name: profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'User',
     phone: profile?.phone || '',
     location: profile?.location || '',
@@ -248,6 +263,8 @@ export default function FlightSalesApp({
     login: "/login",
     dashboard: "/dashboard",
     admin: "/admin",
+    partners: "/partners",
+    refunds: "/refunds",
   };
 
   const setPageWrap = (p) => {
@@ -333,20 +350,21 @@ export default function FlightSalesApp({
     if (crumbs.length === 0) return null;
     return (
       <div className="fs-container" style={{ paddingTop: 12, paddingBottom: 8 }}>
-        <div style={{ fontSize: 13, color: 'var(--fs-gray-500)', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: 'var(--fs-gray-500)', display: 'flex', alignItems: 'center', gap: 8 }}>
           {crumbs.map(([p, label], i) => (
             <span key={p} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               {i > 0 && <span>{Icons.chevronRight}</span>}
-              <button onClick={() => setPageWrap(p)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: i === crumbs.length - 1 ? 'var(--fs-gray-900)' : 'var(--fs-gray-500)', fontWeight: i === crumbs.length - 1 ? 600 : 400, fontSize: 13 }}>{label}</button>
+              {i === crumbs.length - 1 ? <span aria-current="page">{label}</span> : <button onClick={() => setPageWrap(p)} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: i === crumbs.length - 1 ? 'var(--fs-gray-900)' : 'var(--fs-gray-500)', fontWeight: i === crumbs.length - 1 ? 600 : 400, fontSize: 13 }}>{label}</button>}
             </span>
           ))}
-        </div>
+        </nav>
       </div>
     );
   };
 
   return (
     <>
+      <a className="fs-skip-link" href="#main-content">Skip to content</a>
       <Nav page={page} setPage={setPageWrap} setMobileOpen={setMobileOpen} mobileOpen={mobileOpen} user={user} signOut={signOut} setDashboardTab={setDashboardTab} />
       {/* "Sell aircraft →" is a promotional shortcut, so it's wrong on
           pages where it's either redundant (the user is already on Sell)
@@ -363,6 +381,8 @@ export default function FlightSalesApp({
           column already carries "← Back to home"). */}
       {page !== 'home' && page !== 'detail' && page !== 'login' && <Breadcrumbs />}
 
+      <main id="main-content" className={`fs-page fs-page-${page}`} tabIndex={-1}>
+      {page === initialPage && children}
       {page === "home" && <HomePage setPage={setPageWrap} setSelectedListing={setSelectedListing} savedIds={savedIds} savedListings={savedListings} onSave={onSave} setSearchFilters={setSearchFilters} initialHomeData={initialHomeData} />}
       {page === "buy" && <BuyPage setSelectedListing={setSelectedListing} savedIds={savedIds} onSave={onSave} initialFilters={searchFilters} user={user} setPage={setPageWrap} />}
       {page === "detail" && <ListingDetail listing={selectedListing} onBack={() => setPageWrap("buy")} savedIds={savedIds} onSave={onSave} user={user} onSelectDealer={(d) => { setSelectedDealer(d); setPage("dealer-detail"); if (typeof window !== "undefined" && d?.id) { window.history.pushState({}, "", `/dealers/${d.id}`); } window.scrollTo(0, 0); }} />}
@@ -412,10 +432,11 @@ export default function FlightSalesApp({
       )}
       {page === "admin" && effectiveUser?.role === 'admin' && <AdminPage user={effectiveUser} setPage={setPageWrap} signOut={signOut} />}
 
+      </main>
       <Footer />
 
       {toast && (
-        <div className="fs-toast">
+        <div role="status" aria-live="polite" className="fs-toast">
           {Icons.check} {toast}
         </div>
       )}

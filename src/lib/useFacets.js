@@ -86,6 +86,7 @@ export function listingMatches(listing, filters, excludeField) {
   // were previously entirely absent here, so e.g. setting "Cruise ≥ 200kts"
   // filtered the result grid correctly but left every sidebar count as if
   // no cruise constraint were active.
+  if (filters.maxHours && (listing.ttaf == null || Number(listing.ttaf) > Number(filters.maxHours))) return false;
   if (filters.minPrice && Number(listing.price) < Number(filters.minPrice)) return false;
   if (filters.maxPrice && Number(listing.price) > Number(filters.maxPrice)) return false;
   if (filters.yearFrom && Number(listing.year)  < Number(filters.yearFrom)) return false;

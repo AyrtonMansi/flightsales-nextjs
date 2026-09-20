@@ -411,17 +411,15 @@ a { color: inherit; text-decoration: none; }
 }
 .fs-nav-btn-ghost { background: transparent; color: var(--fs-ink); }
 .fs-nav-btn-ghost:hover { background: var(--fs-bg-2); }
-/* Primary nav CTA — brand sky-blue. White text explicitly to defeat
-   any inherited ink colour. Pairs with the full-blue logo so the
-   button reads as a deliberate brand action. */
+/* Keep the brand sky-blue and use dark ink for accessible contrast. */
 .fs-nav-btn-primary {
   background: var(--fs-accent) !important;
-  color: #ffffff !important;
+  color: #102c3b !important;
   transition: background 160ms ease, box-shadow 160ms ease;
 }
 .fs-nav-btn-primary:hover {
   background: var(--fs-accent-700) !important;
-  color: #ffffff !important;
+  color: #102c3b !important;
   box-shadow: 0 0 0 3px var(--fs-accent-ring);
 }
 

@@ -44,6 +44,9 @@ jobs:
       - name: End-to-end acceptance
         run: npm run test:e2e
 
+      - name: Populated marketplace journeys
+        run: npm run test:e2e:fixtures
+
       - name: Upload Playwright artifacts on failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -15,7 +15,7 @@ const SECTIONS = [
   { type: 'maintenance', title: 'Maintenance & MRO',        desc: 'CASA-approved shops for routine maintenance, annuals, and overhauls.' },
   { type: 'training',    title: 'Training',                 desc: 'Type ratings, transition training, and refresher courses.' },
   { type: 'transport',   title: 'Transport & ferry',        desc: 'Pilots and logistics partners to move your aircraft to its new home.' },
-  { type: 'other',       title: 'Other partners',           desc: 'Other services we recommend.' },
+  { type: 'other',       title: 'Other partners',           desc: 'More services for aircraft owners.' },
 ];
 
 export default function PartnersPage() {
@@ -48,9 +48,7 @@ export default function PartnersPage() {
           </p>
           <h1>Buying an aircraft involves more than the aircraft.</h1>
           <p className="fs-hero-sub" style={{ maxWidth: 640 }}>
-            We&apos;ve vetted the businesses on this page so you don&apos;t have to start
-            from scratch. Click any partner to send them an enquiry — they&apos;ll be
-            in touch directly.
+            Explore aviation service providers in one place. Choose a business to send an enquiry and discuss your requirements directly.
           </p>
         </div>
       </section>

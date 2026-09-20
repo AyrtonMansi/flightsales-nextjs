@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { CATEGORIES } from '../../lib/constants';
 import { orderRegionsForUser, regionKeyForCountry } from '../../lib/worldRegions';
 
@@ -60,6 +60,18 @@ export default function HeroSearchPro({ model }) {
     onManualSearch,
   } = model;
 
+  const searchInputRef = useRef(null);
+  useEffect(() => {
+    const handleShortcut = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
+
   // Make is intentionally NOT shown in the hero — it's too granular
   // for the entry-point funnel. The /buy filter rail handles Make
   // (and Model, with cascading + counts) deeply. AI quick search up
@@ -69,7 +81,7 @@ export default function HeroSearchPro({ model }) {
   return (
     <form
       className="fs-h-stackform"
-      onSubmit={(e) => { e.preventDefault(); onManualSearch(); }}
+      onSubmit={(e) => { e.preventDefault(); if (aiQuery.trim()) onAiSearch(aiQuery); else onManualSearch(); }}
     >
       {/* AI input — sparkle, gradient wash, ⌘K hint */}
       <label className="fs-h-ai">
@@ -87,6 +99,7 @@ export default function HeroSearchPro({ model }) {
           </svg>
         </span>
         <input
+          ref={searchInputRef}
           className="fs-h-ai-input"
           /* Placeholder is purely the rotating typewriter — no static
              fallback. The previous "Try our AI Quick Search" string
@@ -364,7 +377,7 @@ function LocationField({ value, onChange }) {
 
   // Display label for the chip in the closed select.
   const labelFor = () => {
-    if (!value) return `Anywhere${homeCountry ? ` in ${homeCountry.name}` : ''}`;
+    if (!value) return 'Anywhere worldwide';
     if (value.startsWith('state:')) {
       const code = value.slice(6);
       const sub = homeSubs.find((s) => s.code === code);

@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 
 export default function PricingPage() {
   return (
@@ -29,6 +30,7 @@ export default function PricingPage() {
             </div>
           </div>
 
+          <div className="fs-action-row" style={{ marginTop: 24 }}><Link href="/sell" className="fs-btn fs-btn-primary">Start your listing →</Link><Link href="/contact" className="fs-btn fs-btn-secondary">Discuss a business account</Link></div>
           <div style={{ marginTop: 28, padding: '18px 20px', border: '1px solid var(--fs-line)', borderRadius: 12, background: 'var(--fs-bg-2)' }}>
             <h2 style={{ fontSize: 17, fontWeight: 700, margin: '0 0 7px' }}>Before paid products launch</h2>
             <p style={{ fontSize: 13.5, lineHeight: 1.6, color: 'var(--fs-ink-3)', margin: 0 }}>

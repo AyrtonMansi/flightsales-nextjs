@@ -42,6 +42,8 @@ const FOCUSABLE = [
 
 export function useDialog({ open, onClose, containerRef }) {
   const restoreRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -69,11 +71,11 @@ export function useDialog({ open, onClose, containerRef }) {
     const handleKey = (e) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
       if (e.key !== 'Tab') return;
-      const focusables = container.querySelectorAll(FOCUSABLE);
+      const focusables = Array.from(container.querySelectorAll(FOCUSABLE)).filter(el => el.getClientRects().length && !el.closest('[inert]'));
       if (focusables.length === 0) {
         e.preventDefault();
         return;
@@ -102,5 +104,5 @@ export function useDialog({ open, onClose, containerRef }) {
         }
       }, 0);
     };
-  }, [open, onClose, containerRef]);
+  }, [open, containerRef]);
 }

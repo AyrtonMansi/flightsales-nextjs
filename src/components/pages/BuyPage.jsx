@@ -20,41 +20,10 @@ import {
 } from '../../lib/filterReducer';
 
 const PAGE_SIZE = 12;
-
-function aiResultToState(parsed, base) {
-  return {
-    ...base,
-    search: parsed.query || base.search,
-    categories: parsed.cat ? [parsed.cat] : base.categories,
-    manufacturers: parsed.make ? [parsed.make] : base.manufacturers,
-    states: parsed.state ? [parsed.state] : base.states,
-    countries: parsed.country ? [parsed.country] : base.countries,
-    conditions: parsed.cond ? [parsed.cond] : base.conditions,
-    minPrice: parsed.minPrice || base.minPrice,
-    maxPrice: parsed.maxPrice || base.maxPrice,
-    maxHours: parsed.maxHours || base.maxHours,
-    ifrOnly: parsed.ifrOnly || base.ifrOnly,
-    glassOnly: parsed.glassOnly || base.glassOnly,
-  };
-}
+import { searchSeed } from '../../lib/searchSeed';
 
 const BuyPage = ({ setSelectedListing, savedIds, onSave, initialFilters: initialFiltersProp, user, setPage }) => {
-  const seeded = useMemo(() => {
-    if (!initialFiltersProp) return initialFilters;
-    return aiResultToState({
-      cat: initialFiltersProp.cat,
-      make: initialFiltersProp.make,
-      state: initialFiltersProp.state,
-      country: initialFiltersProp.country,
-      cond: initialFiltersProp.cond,
-      minPrice: initialFiltersProp.minPrice,
-      maxPrice: initialFiltersProp.maxPrice,
-      maxHours: initialFiltersProp.maxHours,
-      ifrOnly: initialFiltersProp.ifrOnly,
-      glassOnly: initialFiltersProp.glassOnly,
-      query: initialFiltersProp.query || '',
-    }, initialFilters);
-  }, [initialFiltersProp]);
+  const seeded = useMemo(() => searchSeed(initialFiltersProp || {}), [initialFiltersProp]);
 
   const [state, dispatch] = useReducer(filterReducer, seeded);
   const [resultPage, setResultPage] = useState(1);
@@ -66,14 +35,20 @@ const BuyPage = ({ setSelectedListing, savedIds, onSave, initialFilters: initial
 
   const urlHydratedRef = useRef(false);
   useEffect(() => {
+    const hydrate = () => {
     const params = new URLSearchParams(window.location.search);
     if (hasFilterParams(params)) {
       dispatch({ type: 'HYDRATE', payload: searchParamsToFilters(params, initialFilters) });
       const q = params.get('q');
       if (q) setAiQuery(q);
     }
+    else dispatch({ type: 'HYDRATE', payload: seeded });
     urlHydratedRef.current = true;
-  }, []);
+    };
+    hydrate();
+    window.addEventListener('popstate', hydrate);
+    return () => window.removeEventListener('popstate', hydrate);
+  }, [seeded]);
 
   useEffect(() => {
     if (!urlHydratedRef.current) return;
@@ -105,13 +80,13 @@ const BuyPage = ({ setSelectedListing, savedIds, onSave, initialFilters: initial
     }),
     [state, debouncedSearch, resultPage, clientPagedTboFilter],
   );
-  const { aircraft: dbAircraft, loading: dbLoading, total: dbTotal, error: dbError } = useAircraft(queryFilters);
+  const { aircraft: dbAircraft, loading: dbLoading, total: dbTotal, error: dbError, refetch } = useAircraft(queryFilters);
   const { total: systemTotal } = useAircraft({ page: 1, pageSize: 1 });
 
   const handleAiSearch = (query) => {
     if (!query.trim()) return;
     const parsed = parseAiQuery(query);
-    dispatch({ type: 'HYDRATE', payload: aiResultToState(parsed, initialFilters) });
+    dispatch({ type: 'HYDRATE', payload: searchSeed(parsed) });
     setAiQuery(query);
     track('search_submit', { source: 'buy_ai', len: query.trim().length });
   };
@@ -140,7 +115,7 @@ const BuyPage = ({ setSelectedListing, savedIds, onSave, initialFilters: initial
             </div>
           </aside>
 
-          <main className="fs-buy-main">
+          <div className="fs-buy-main">
             <div style={{ padding: "24px 0 16px", borderBottom: "1px solid var(--fs-line)", marginBottom: 20 }}>
               <h1 style={{ fontSize: 28, fontWeight: 700, margin: "0 0 6px", letterSpacing: "-0.02em" }}>Aircraft for sale</h1>
               <p style={{ fontSize: 14, color: "var(--fs-ink-3)", margin: 0 }}>
@@ -202,17 +177,17 @@ const BuyPage = ({ setSelectedListing, savedIds, onSave, initialFilters: initial
             {dbError ? (
               <div role="alert" style={{ padding: '28px 24px', border: '1px solid var(--fs-line)', borderRadius: 'var(--fs-radius)', marginBottom: 24 }}>
                 <strong style={{ display: 'block', marginBottom: 6 }}>Search is temporarily unavailable</strong>
-                <span style={{ color: 'var(--fs-ink-3)', fontSize: 14 }}>Please retry in a moment. Your filters are preserved.</span>
+                <span style={{ color: 'var(--fs-ink-3)', fontSize: 14 }}>Please retry in a moment. Your filters are preserved.</span><button type="button" className="fs-btn fs-btn-secondary" style={{ marginTop: 16 }} onClick={refetch}>Retry search</button>
               </div>
             ) : dbLoading ? (
               <div className="fs-grid">{[1,2,3,4,5,6].map(i => <CardSkeleton key={i} />)}</div>
             ) : resultTotal === 0 ? (
               <EmptyState
-                title="No aircraft match your filters"
-                description="Try widening your price range, removing a feature, or clearing filters."
+                title={activeFilterCount ? 'No aircraft match your filters' : 'The next listing could be yours'}
+                description={activeFilterCount ? 'Try widening your price range, removing a feature, or clearing filters.' : 'New inventory will appear here as sellers publish their aircraft. Explore the dealer directory or list your own aircraft.'}
                 searchQuery={aiQuery}
                 activeFilters={activeFilterCount}
-                onClearFilters={() => dispatch({ type: 'RESET' })}
+                onClearFilters={() => { dispatch({ type: 'RESET' }); setAiQuery(''); }}
                 onBrowseAll={() => dispatch({ type: 'RESET' })}
                 onSetAlert={() => setPage && setPage('login')}
                 user={user}
@@ -246,7 +221,7 @@ const BuyPage = ({ setSelectedListing, savedIds, onSave, initialFilters: initial
                 )}
               </>
             )}
-          </main>
+          </div>
         </div>
       </div>
 

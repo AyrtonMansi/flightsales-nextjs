@@ -1,5 +1,7 @@
 import './globals.css';
 import './ship-polish.css';
+import './product.css';
+import CompareProvider from '@/components/CompareProvider';
 import PasswordGate from '@/components/PasswordGate';
 import { isSiteGated } from '@/lib/siteGate';
 
@@ -39,7 +41,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en-AU" data-scroll-behavior="smooth">
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -69,7 +71,7 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <PasswordGate enabled={GATED}>
-          {children}
+          <CompareProvider>{children}</CompareProvider>
         </PasswordGate>
       </body>
     </html>

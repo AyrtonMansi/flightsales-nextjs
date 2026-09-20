@@ -1,6 +1,8 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Icons } from './Icons';
+import { useDialog } from '../lib/useDialog';
 import NotificationBell from './NotificationBell';
 
 // Top bar plus mobile drawer. Single source of truth for both layouts —
@@ -19,6 +21,8 @@ import NotificationBell from './NotificationBell';
 const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashboardTab }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
+  const drawerRef = useRef(null);
+  useDialog({ open: mobileOpen, onClose: () => setMobileOpen(false), containerRef: drawerRef });
 
   // Jump to /dashboard but pre-select a specific tab so Saved / My listings /
   // Dashboard each land where the user expects rather than always dumping
@@ -41,20 +45,10 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Mobile drawer — ESC closes; body scroll locks while open.
-  useEffect(() => {
-    if (!mobileOpen) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') setMobileOpen(false); };
-    window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [mobileOpen, setMobileOpen]);
-
-  const go = (target) => () => { setPage(target); setMobileOpen(false); };
+  const go = (target) => (event) => {
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+    event?.preventDefault(); setPage(target); setMobileOpen(false); setDropdownOpen(false);
+  };
   const handleSignOut = async () => {
     if (signOut) await signOut();
     setPage('home');
@@ -70,9 +64,9 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
 
   return (
     <>
-      <nav className="fs-nav">
+      <nav className="fs-nav" aria-label="Primary navigation">
         <div className="fs-container fs-nav-inner">
-          <div
+          <Link href="/"
             className="fs-nav-logo"
             onClick={go('home')}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go('home')(e); } }}
@@ -97,18 +91,19 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
             <span className="fs-nav-logo-text">
               FlightSales<span className="fs-nav-logo-tld">.com.au</span>
             </span>
-          </div>
+          </Link>
 
           {/* Desktop nav links — hidden under 768px via CSS */}
           <div className="fs-nav-links">
             {browseItems.slice(0, 4).map(item => (
-              <button
+              <a href={`/${item.id}`}
                 key={item.id}
+                aria-current={page === item.id ? 'page' : undefined}
                 className={`fs-nav-link${page === item.id ? ' active' : ''}`}
                 onClick={go(item.id)}
               >
                 {item.label.replace(' aircraft', '')}
-              </button>
+              </a>
             ))}
           </div>
 
@@ -120,6 +115,8 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
                 <div ref={dropdownRef} style={{ position: 'relative' }}>
                   <button
                     className="fs-nav-avatar-btn"
+                    aria-label="Account menu" aria-expanded={dropdownOpen} aria-controls="fs-account-menu"
+                    onKeyDown={e => { if (e.key === 'Escape') setDropdownOpen(false); }}
                     onClick={() => setDropdownOpen(!dropdownOpen)}
                   >
                     <img
@@ -129,7 +126,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
                     <span>{user.full_name?.split(' ')[0] || user.email?.split('@')[0]}</span>
                   </button>
                   {dropdownOpen && (
-                    <div className="fs-nav-dropdown">
+                    <div className="fs-nav-dropdown" id="fs-account-menu" onKeyDown={e => { if (e.key === 'Escape') { setDropdownOpen(false); dropdownRef.current?.querySelector('button')?.focus(); } }}>
                       <button onClick={goDashboard('overview')}>Dashboard</button>
                       <button onClick={goDashboard('saved')}>Saved aircraft</button>
                       <button onClick={goDashboard('listings')}>My listings</button>
@@ -142,6 +139,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
               </div>
             ) : (
               <>
+                <a href="/dashboard?tab=saved" className="fs-nav-saved" aria-label="Saved aircraft">{Icons.heart}<span>Saved</span></a>
                 <button className="fs-nav-btn fs-nav-btn-ghost" onClick={go('login')}>Sign in</button>
                 <button className="fs-nav-btn fs-nav-btn-primary" onClick={go('sell')}>List Aircraft</button>
               </>
@@ -177,6 +175,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
             onClick={() => setMobileOpen(!mobileOpen)}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-expanded={mobileOpen}
+            aria-controls="fs-mobile-menu"
           >
             {mobileOpen ? Icons.x : Icons.menu}
           </button>
@@ -193,11 +192,16 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
         aria-hidden="true"
       />
       <aside
+        ref={drawerRef}
+        id="fs-mobile-menu"
+        inert={!mobileOpen}
+        aria-hidden={!mobileOpen}
         className={`fs-mnav${mobileOpen ? ' open' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label="Site menu"
       >
+        <button type="button" className="fs-mnav-close" onClick={() => setMobileOpen(false)} aria-label="Close menu">{Icons.x}</button>
         {/* Identity block — signed-in users get a real header; signed-out
             users get a smaller "Sign in" CTA so the menu doesn't feel
             empty up top. */}
@@ -212,7 +216,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
             <div className="fs-mnav-id-text">
               <p className="fs-mnav-name">{user.full_name || user.email}</p>
               <p className="fs-mnav-sub">
-                {user.role === 'admin' ? 'Admin' : (user.is_dealer ? 'Verified Dealer' : 'Private Seller')}
+                {user.role === 'admin' ? 'Admin' : (user.role === 'dealer' ? 'Verified Dealer' : 'Private Seller')}
               </p>
             </div>
           </div>

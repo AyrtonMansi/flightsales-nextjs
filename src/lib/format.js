@@ -5,7 +5,9 @@
 export const formatPriceFull = (p) =>
   new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(p);
 
-export const formatHours = (h) => h ? h.toLocaleString() + " hrs" : "N/A";
+export const formatHours = (h) => h != null && h !== '' && Number.isFinite(Number(h))
+  ? Number(h).toLocaleString('en-AU') + ' hrs'
+  : 'N/A';
 
 export const timeAgo = (d) => {
   if (!d) return "";
