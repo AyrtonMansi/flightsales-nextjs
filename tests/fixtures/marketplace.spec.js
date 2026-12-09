@@ -1,6 +1,9 @@
 import { fixtureSession } from "./auth-session.mjs";
 import { test, expect } from "@playwright/test";
-const listing = "/listings/20000000-0000-0000-0000-000000000001";
+const listingId = "20000000-0000-0000-0000-000000000001";
+// Bare-id URLs still resolve; they redirect permanently to the readable one.
+const listing = `/listings/${listingId}`;
+const canonicalListing = `/listings/2005-cessna-182-brisbane-qld-${listingId}`;
 
 test("populated results support comparison and independent card actions", async ({
   page,
@@ -25,7 +28,7 @@ test("populated results support comparison and independent card actions", async 
   const dialog = page.getByRole("dialog", { name: "Compare aircraft" });
   await expect(dialog.getByRole("columnheader")).toHaveCount(4);
   await dialog.getByRole("link", { name: "Test Cessna 182" }).click();
-  await expect(page).toHaveURL(listing);
+  await expect(page).toHaveURL(canonicalListing);
   await expect(
     page.getByRole("heading", { name: "Test Cessna 182", exact: true }),
   ).toBeVisible();
@@ -35,6 +38,7 @@ test("listing gallery, enquiry typing and JSON-LD remain safe", async ({
   page,
 }) => {
   await page.goto(listing);
+  await expect(page).toHaveURL(canonicalListing);
   await expect(
     page.getByRole("heading", { name: "Test Cessna 182", exact: true }),
   ).toBeVisible();
@@ -42,7 +46,11 @@ test("listing gallery, enquiry typing and JSON-LD remain safe", async ({
   const jsonLd = await page
     .locator('script[type="application/ld+json"]')
     .textContent();
-  expect(JSON.parse(jsonLd).name).toBe("Test Cessna 182");
+  const nodes = JSON.parse(jsonLd)["@graph"];
+  const vehicle = nodes.find((node) => node["@type"] === "Vehicle");
+  expect(vehicle.name).toBe("Test Cessna 182");
+  expect(vehicle.offers.price).toBe(200000);
+  expect(nodes.some((node) => node["@type"] === "BreadcrumbList")).toBe(true);
   await page.getByRole("button", { name: "View full photo ↗" }).click();
   const viewer = page.getByRole("dialog", {
     name: "Photos of Test Cessna 182",

@@ -79,10 +79,11 @@ async function authoriseDealer(req: NextRequest): Promise<AuthContext | null> {
   const adminC = createClient(url, service, { auth: { persistSession: false } });
   const { data: profile } = await adminC
     .from('profiles')
-    .select('id, role, is_dealer')
+    .select('id, role, is_dealer, suspended_at')
     .eq('id', user.id)
     .maybeSingle();
-  if (!profile) return null;
+  // The service role bypasses the database's own suspension check, so apply it here.
+  if (!profile || profile.suspended_at) return null;
   if (profile.role === 'admin' || profile.role === 'dealer' || profile.is_dealer) {
     return { user, profile };
   }
@@ -188,7 +189,7 @@ async function maybeAiNormalise(rows: DecoratedRow[]): Promise<DecoratedRow[]> {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
         max_tokens: 4096,
         system:
           'You normalise aircraft listing CSV rows. For each input row, return a JSON object ' +

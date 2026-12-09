@@ -16,6 +16,21 @@ jobs:
     timeout-minutes: 20
     env:
       NEXT_PUBLIC_SITE_PASSWORD_PROTECTED: 'false'
+    services:
+      # Plain PostgreSQL, used only by the database security tests. They load
+      # supabase/schema.sql into a throwaway database; no Supabase project
+      # or real data is involved.
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,6 +49,19 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Database security tests
+        run: |
+          command -v psql >/dev/null || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          npm run test:db
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
 
       - name: Build
         run: npm run build

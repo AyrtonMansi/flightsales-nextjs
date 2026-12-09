@@ -1,5 +1,7 @@
 'use client';
 
+import UserAvatar from '../../UserAvatar';
+
 // Profile tab for the private dashboard. Two states:
 //   1. View — avatar + name/email + phone/location/role rows + Edit button
 //   2. Edit — form to update name/phone/location (email is immutable)
@@ -24,20 +26,7 @@ export default function ProfileTab({
         {!editProfile ? (
           <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 24 }}>
-              {/* Avatar can be from any auth-provider URL (Google,
-                  Gravatar, Microsoft) so we keep it as <img> rather
-                  than next/image to avoid maintaining a remotePatterns
-                  allowlist of every OAuth provider. lazy/async covers
-                  the perf bit. */}
-              <img
-                src={user.avatar}
-                alt={user.full_name}
-                width="80"
-                height="80"
-                loading="lazy"
-                decoding="async"
-                style={{ borderRadius: '50%' }}
-              />
+              <UserAvatar user={user} size={80} />
               <div>
                 <h4 style={{ fontSize: 18, fontWeight: 600 }}>{profileData.full_name}</h4>
                 <p style={{ fontSize: 14, color: 'var(--fs-gray-500)' }}>{profileData.email}</p>

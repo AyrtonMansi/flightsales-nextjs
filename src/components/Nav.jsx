@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icons } from './Icons';
 import { useDialog } from '../lib/useDialog';
 import NotificationBell from './NotificationBell';
+import UserAvatar from './UserAvatar';
 
 // Top bar plus mobile drawer. Single source of truth for both layouts —
 // the desktop horizontal nav and the mobile slide-in menu render from the
@@ -112,10 +113,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
                     onKeyDown={e => { if (e.key === 'Escape') setDropdownOpen(false); }}
                     onClick={() => setDropdownOpen(!dropdownOpen)}
                   >
-                    <img
-                      src={user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.full_name || user.email || 'U')}&background=0a0a0a&color=fff`}
-                      alt={user.full_name || user.email}
-                    />
+                    <UserAvatar user={user} size={32} />
                     <span>{user.full_name?.split(' ')[0] || user.email?.split('@')[0]}</span>
                   </button>
                   {dropdownOpen && (
@@ -152,11 +150,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
               aria-label={user ? 'Open dashboard' : 'Sign in'}
             >
               {user ? (
-                <img
-                  src={user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.full_name || user.email || 'U')}&background=0a0a0a&color=fff`}
-                  alt=""
-                  aria-hidden="true"
-                />
+                <UserAvatar user={user} size={28} />
               ) : (
                 Icons.user
               )}
@@ -200,12 +194,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
             empty up top. */}
         {user ? (
           <div className="fs-mnav-id">
-            <img
-              className="fs-mnav-avatar"
-              src={user.avatar || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.full_name || user.email || 'U')}&background=0a0a0a&color=fff`}
-              alt=""
-              aria-hidden="true"
-            />
+            <UserAvatar user={user} size={44} className="fs-mnav-avatar" />
             <div className="fs-mnav-id-text">
               <p className="fs-mnav-name">{user.full_name || user.email}</p>
               <p className="fs-mnav-sub">

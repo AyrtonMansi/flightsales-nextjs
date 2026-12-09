@@ -35,25 +35,10 @@ export async function requireAdmin(req: NextRequest): Promise<AdminAuthContext |
   const adminC = adminClient();
   if (!adminC) return null;
 
-  // The `x-internal-token: ${INTERNAL_API_TOKEN}` bypass that used to sit
-  // here has been REMOVED. It granted full admin — approve/reject/feature
-  // any listing, suspend/promote any user, approve dealer applications —
-  // to anyone presenting a single shared header value, and it was checked
-  // BEFORE any session lookup.
-  //
-  // That value was committed to LAUNCH.md and is still readable in this
-  // repository's git history (commit 6a470d9). The repository is public,
-  // so the "secret" was world-readable, and API routes are not behind the
-  // pre-launch password wall (that's a client-side React component), which
-  // means the hole was live in production.
-  //
-  // Nothing in the codebase ever sent the header — grep for x-internal-token
-  // returns only the two places that checked it — so this is a pure removal
-  // with no caller to migrate. Deleting the path closes the hole immediately
-  // rather than depending on the token being rotated promptly.
-  //
-  // If a genuine server-to-server caller is needed later, give it its own
-  // credential with a narrow scope, not a global admin skeleton key.
+  // There is deliberately no shared-secret path into admin. An earlier
+  // `x-internal-token` header granted full admin to anyone who knew one
+  // value; it was removed (see tests/e2e/adminBypass.unit.spec.js). A future
+  // server-to-server caller should get its own narrowly scoped credential.
 
   // Verified user access token + profile.role check.
   const user = await getBearerUser(req);
@@ -61,10 +46,11 @@ export async function requireAdmin(req: NextRequest): Promise<AdminAuthContext |
 
   const { data: profile } = await adminC
     .from('profiles')
-    .select('role')
+    .select('role, suspended_at')
     .eq('id', user.id)
     .maybeSingle();
-  if (profile?.role !== 'admin') return null;
+  // A suspended admin is not an admin (matches fs_is_admin() in the schema).
+  if (profile?.role !== 'admin' || profile.suspended_at) return null;
 
   return { user, adminC };
 }

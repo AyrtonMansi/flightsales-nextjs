@@ -271,3 +271,42 @@ a.fs-mnav-item { text-decoration: none; }
   color: #92400e;
   max-width: 44ch;
 }
+
+/* Initials avatar (UserAvatar.jsx). */
+.fs-user-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--fs-accent);
+  color: #102c3b;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  user-select: none;
+}
+.fs-dash-hero .fs-user-avatar { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28); }
+
+/* Dashboards reuse the listing "specs" card as a generic panel; its headings
+   should not inherit the spec table's ruled title. */
+.fs-page-dashboard .fs-detail-specs h3,
+.fs-page-admin .fs-detail-specs h3 {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 4px;
+}
+
+/* Admin overview sits inside the bordered tab panel; tables run edge to edge
+   there, but free-standing content needs room. */
+.fs-admin-overview { padding: 24px; }
+@media (max-width: 640px) { .fs-admin-overview { padding: 16px; } }
+
+/* Business dashboard header monogram. */
+.fs-dash-hero-avatar {
+  background: var(--fs-accent);
+  color: #102c3b;
+  font-weight: 700;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+

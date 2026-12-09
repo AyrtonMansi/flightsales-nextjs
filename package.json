@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install --with-deps chromium",
-    "test:e2e:fixtures": "playwright test --config=playwright.fixtures.config.js"
+    "test:e2e:fixtures": "playwright test --config=playwright.fixtures.config.js",
+    "test:db": "bash scripts/test-db.sh"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.99.3",

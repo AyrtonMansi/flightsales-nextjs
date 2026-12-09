@@ -78,9 +78,13 @@ test("hero search button submits typed search and keyboard shortcut focuses it",
   page,
 }) => {
   await page.goto("/");
-  await page.keyboard.press("Control+k");
   const input = page.getByRole("textbox", { name: /describe the aircraft/i });
-  await expect(input).toBeFocused();
+  // The shortcut is bound once the page is interactive; retry so the test
+  // does not depend on how quickly a cold dev server finishes loading.
+  await expect(async () => {
+    await page.keyboard.press("Control+k");
+    await expect(input).toBeFocused({ timeout: 1000 });
+  }).toPass({ timeout: 10000 });
   await input.fill("Cessna under $300k");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/price=-300000/);
@@ -101,7 +105,7 @@ test("mobile navigation is inert when closed, traps focus and restores it", asyn
   ).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await expect(
-    drawer.getByRole("button", { name: "+ List your aircraft", exact: true }),
+    drawer.getByRole("link", { name: "+ List your aircraft", exact: true }),
   ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();

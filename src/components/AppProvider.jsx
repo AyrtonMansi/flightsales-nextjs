@@ -108,7 +108,6 @@ export default function AppProvider({ children, footer = null }) {
       abn_state: profile?.abn_state || null,
       subscription_plan: profile?.subscription_plan || 'hobby',
       subscription_status: profile?.subscription_status || 'inactive',
-      avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(profile?.full_name || authUser.email || 'User')}&background=0a0a0a&color=fff`,
       created_at: authUser.created_at,
     };
   }, [authUser, profile]);
