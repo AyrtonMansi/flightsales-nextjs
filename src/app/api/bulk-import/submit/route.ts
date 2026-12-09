@@ -69,10 +69,11 @@ async function authoriseDealer(req: NextRequest): Promise<AuthContext | null> {
   const adminC = createClient(url, service, { auth: { persistSession: false } });
   const { data: profile } = await adminC
     .from('profiles')
-    .select('id, role, is_dealer')
+    .select('id, role, is_dealer, suspended_at')
     .eq('id', user.id)
     .maybeSingle();
-  if (!profile) return null;
+  // The service role bypasses the database's own suspension check, so apply it here.
+  if (!profile || profile.suspended_at) return null;
   if (profile.role === 'admin' || profile.role === 'dealer' || profile.is_dealer) {
     return { user, profile, adminC };
   }

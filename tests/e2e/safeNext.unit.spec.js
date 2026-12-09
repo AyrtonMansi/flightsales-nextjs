@@ -31,6 +31,20 @@ test.describe('safeNext', () => {
     expect(safeNext('/\\evil.com')).toBe('/');
   });
 
+  test('rejects control characters that browsers strip from URLs', () => {
+    // A browser removes tab, CR and LF before resolving a URL, so each of
+    // these collapses to //evil.example — a redirect off-site.
+    expect(safeNext('/\t/evil.example')).toBe('/');
+    expect(safeNext('/\n/evil.example')).toBe('/');
+    expect(safeNext('/\r/evil.example')).toBe('/');
+    expect(safeNext('/dashboard\u0000')).toBe('/');
+  });
+
+  test('normalises dot segments instead of passing them through', () => {
+    expect(safeNext('/dashboard/../admin')).toBe('/admin');
+    expect(safeNext('/a/./b?x=1#frag')).toBe('/a/b?x=1#frag');
+  });
+
   test('rejects absolute URLs', () => {
     expect(safeNext('https://evil.com')).toBe('/');
     expect(safeNext('http://evil.com')).toBe('/');

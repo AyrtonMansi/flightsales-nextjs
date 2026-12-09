@@ -16,6 +16,27 @@ export const LISTING_STATUS = {
 
 export const LISTING_STATUSES = Object.values(LISTING_STATUS);
 
+// How a listing's status reads to the seller who owns it.
+export const LISTING_STATUS_LABEL = {
+  pending: 'In review',
+  active: 'Live',
+  sold: 'Sold',
+  rejected: 'Changes needed',
+  archived: 'Archived',
+};
+
+// Status changes a seller can make themselves. Publishing always goes through
+// review, so nothing here leads straight from an unreviewed state to `active`.
+// This mirrors the database guard (block_seller_status_flip in
+// supabase/schema.sql); keep the two in step.
+export const SELLER_STATUS_ACTIONS = {
+  pending: [{ to: 'archived', label: 'Withdraw' }],
+  active: [{ to: 'sold', label: 'Mark as sold' }, { to: 'archived', label: 'Archive' }],
+  sold: [{ to: 'active', label: 'Relist' }, { to: 'archived', label: 'Archive' }],
+  rejected: [{ to: 'pending', label: 'Resubmit for review' }, { to: 'archived', label: 'Archive' }],
+  archived: [{ to: 'pending', label: 'Resubmit for review' }],
+};
+
 export const ENQUIRY_STATUS = {
   NEW: 'new',
   CONTACTED: 'contacted',
@@ -49,6 +70,7 @@ export const LISTING_BADGE = {
   pending: AMBER,
   active: GREEN,
   sold: NEUTRAL,
+  rejected: AMBER,
   archived: NEUTRAL,
 };
 

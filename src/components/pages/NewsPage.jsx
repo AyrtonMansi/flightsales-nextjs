@@ -1,11 +1,12 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { useNews } from '../../lib/hooks';
+import { useNews } from '../../lib/hooks/news';
 import PageIntro from '../PageIntro';
+import { formatDate } from '../../lib/format';
 import SupportPanel from '../SupportPanel';
-export default function NewsPage() {
-  const { articles, loading, error } = useNews(100);
+export default function NewsPage({ initialArticles = null }) {
+  const { articles, loading, error } = useNews(100, initialArticles);
   const [category, setCategory] = useState('All');
   const categories = ['All', ...new Set(articles.map((a) => a.category).filter(Boolean))];
   const filtered = category === 'All' ? articles : articles.filter((a) => a.category === category);
@@ -32,7 +33,7 @@ export default function NewsPage() {
               ))}
             </div>
             <span aria-live="polite">
-              {loading ? 'Loading articles…' : `${filtered.length} articles`}
+              {loading ? 'Loading articles…' : `${filtered.length} ${filtered.length === 1 ? 'article' : 'articles'}`}
             </span>
           </div>
           {error ? (
@@ -63,14 +64,7 @@ export default function NewsPage() {
                       <h2>{a.title}</h2>
                       <p>{a.excerpt}</p>
                       <div className="fs-news-footer">
-                        <time dateTime={a.date}>
-                          {a.date &&
-                            new Date(`${a.date}T12:00:00`).toLocaleDateString('en-AU', {
-                              day: 'numeric',
-                              month: 'short',
-                              year: 'numeric',
-                            })}
-                        </time>
+                        <time dateTime={a.date}>{formatDate(a.date)}</time>
                         <span>{a.read_time || 5} min read →</span>
                       </div>
                     </div>

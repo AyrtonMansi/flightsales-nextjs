@@ -31,7 +31,7 @@
 // (white-on-ink) works without per-icon variants. Categories match
 // CATEGORIES in lib/constants.js so clicking pre-fills correctly.
 
-const TYPES = [
+export const TYPES = [
   {
     // Cessna 172 from above. Long fuselage running x=4..32, full-width
     // high wing perpendicular at the cabin, small horizontal stab at
@@ -198,6 +198,9 @@ const TYPES = [
     ),
   },
 ];
+
+// Silhouette for a category value, e.g. TYPE_ICONS['Helicopter'].
+export const TYPE_ICONS = Object.fromEntries(TYPES.map((t) => [t.value, t.icon]));
 
 export default function HomeTypeRow({ activeType, onPick }) {
   return (

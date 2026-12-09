@@ -9,10 +9,13 @@ import { supabase } from '../supabase';
 
 export function useProfile(userId) {
   const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Which user id the current `profile` value belongs to. `loading` is derived
+  // from it so a late-arriving session reports "loading" until that user's
+  // row has actually been read (role-based redirects depend on this).
+  const [loadedFor, setLoadedFor] = useState(undefined);
 
   const fetchProfile = useCallback(async () => {
-    if (!userId) { setProfile(null); setLoading(false); return; }
+    if (!userId) { setProfile(null); setLoadedFor(null); return; }
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -59,7 +62,7 @@ export function useProfile(userId) {
       console.warn('[useProfile] Exception fetching profile:', err.message);
       setProfile(null);
     } finally {
-      setLoading(false);
+      setLoadedFor(userId);
     }
   }, [userId]);
 
@@ -77,5 +80,6 @@ export function useProfile(userId) {
     return data;
   };
 
+  const loading = userId ? loadedFor !== userId : loadedFor === undefined;
   return { profile, loading, refetch: fetchProfile, updateProfile };
 }

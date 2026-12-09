@@ -168,11 +168,12 @@ export async function POST(req: NextRequest) {
           }),
           // Cap delivery latency so a slow partner can't tie up our function.
           signal: AbortSignal.timeout(8000),
+          // The SSRF check covers this URL only; a redirect could point
+          // anywhere, so one is treated as a failed delivery.
+          redirect: 'error',
         });
         deliveryStatus = res.ok ? 'delivered' : 'failed';
-        let parsed = null;
-        try { parsed = await res.json(); } catch { /* not json — fine */ }
-        deliveryResponse = parsed;
+        deliveryResponse = { status: res.status };
         if (!res.ok) deliveryError = `webhook_${res.status}`;
       }
     } else if (partner.lead_capture_method === 'api' && partner.api_endpoint_url) {
@@ -191,11 +192,12 @@ export async function POST(req: NextRequest) {
           },
           body: JSON.stringify({ source: 'flightsales.com.au', lead_id: lead.id, ...dispatchVars }),
           signal: AbortSignal.timeout(8000),
+          // The SSRF check covers this URL only; a redirect could point
+          // anywhere, so one is treated as a failed delivery.
+          redirect: 'error',
         });
         deliveryStatus = res.ok ? 'delivered' : 'failed';
-        let parsed = null;
-        try { parsed = await res.json(); } catch { /* not json */ }
-        deliveryResponse = parsed;
+        deliveryResponse = { status: res.status };
         if (!res.ok) deliveryError = `api_${res.status}`;
       }
     } else {

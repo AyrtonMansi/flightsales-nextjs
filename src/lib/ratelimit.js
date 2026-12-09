@@ -53,7 +53,10 @@ async function upstashTake(key, limit, windowMs) {
     });
     if (!res.ok) return null;
     const json = await res.json();
-    const count = Number(json?.[0]?.result || 1);
+    // A missing or non-numeric counter means the backend did not do its job;
+    // treat that as "unavailable" rather than as a first request.
+    const count = Number(json?.[0]?.result);
+    if (!Number.isFinite(count) || count < 1) return null;
     const ttl = Number(json?.[2]?.result || windowSec);
     return {
       ok: count <= limit,
@@ -65,6 +68,9 @@ async function upstashTake(key, limit, windowMs) {
   }
 }
 
+/**
+ * @returns {Promise<{ ok: boolean, retryAfter: number, backend: string, unavailable?: boolean }>}
+ */
 export async function rateLimit(
   id,
   { limit = 10, windowMs = 60 * 60 * 1000, failClosed = true } = {},

@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { listingPath } from '../lib/routes';
 import Link from "next/link";
 import { useDialog } from "../lib/useDialog";
 import { formatPriceFull, formatHours } from "../lib/format";
@@ -158,7 +159,7 @@ export default function CompareProvider({ children }) {
                     {items.map((l) => (
                       <th key={l.id} scope="col">
                         <Link
-                          href={`/listings/${l.id}`}
+                          href={listingPath(l)}
                           onClick={() => setOpen(false)}
                         >
                           {l.title}

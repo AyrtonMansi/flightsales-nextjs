@@ -3,10 +3,10 @@ import PageIntro from '../PageIntro';
 import { useMemo, useState } from 'react';
 import DealerAvatar from '../DealerAvatar';
 import { Icons } from '../Icons';
-import { useDealers } from '../../lib/hooks';
+import { useDealers } from '../../lib/hooks/dealers';
 
-const DealersPage = ({ onSelectDealer, setPage }) => {
-  const { dealers: dealersFromDB, loading, error } = useDealers();
+const DealersPage = ({ onSelectDealer, setPage, initialDealers = null }) => {
+  const { dealers: dealersFromDB, loading, error } = useDealers(initialDealers);
   const [query, setQuery] = useState('');
 
   const dealers = useMemo(() => {

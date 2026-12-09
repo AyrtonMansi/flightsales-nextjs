@@ -1,21 +1,56 @@
 import './compact.css';
-import PageShell from '@/components/PageShell';
+import BuyPage from '@/components/pages/BuyPage';
+import JsonLd from '@/components/JsonLd';
+import { loadSearch, toQueryString, pageFromQuery } from '@/lib/server/search';
+import { graph, breadcrumbs, listingCollection } from '@/lib/structuredData';
 
-const SITE = 'https://flightsales.com.au';
+const DESCRIPTION = "Browse aircraft for sale across Australia. Filter by type, manufacturer, state, price and hours, then contact the seller directly.";
 
-export const metadata = {
-  title: 'Aircraft for sale | FlightSales',
-  description: "Browse Australia's aircraft marketplace. Filter by category, manufacturer, state, price and hours.",
-  alternates: { canonical: `${SITE}/buy` },
-  openGraph: {
-    title: 'Aircraft for sale | FlightSales',
-    description: "Browse Australia's aircraft marketplace.",
-    url: `${SITE}/buy`,
-    siteName: 'FlightSales',
-    type: 'website',
-  },
-};
+function describe(queryString) {
+  const params = new URLSearchParams(queryString);
+  const page = pageFromQuery(queryString);
+  params.delete('page');
+  return { page, filtered: [...params.keys()].length > 0 };
+}
 
-export default function Page() {
-  return <PageShell initialPage="buy" />;
+export async function generateMetadata({ searchParams }) {
+  const { page, filtered } = describe(toQueryString(await searchParams));
+  const title = page > 1 ? `Aircraft for sale — page ${page}` : 'Aircraft for sale in Australia';
+  const canonical = page > 1 && !filtered ? `/buy?page=${page}` : '/buy';
+  return {
+    title,
+    description: DESCRIPTION,
+    alternates: { canonical },
+    // Filter combinations are endless; the curated /aircraft/... landing
+    // pages are the indexable filtered views. Links are still followed.
+    robots: filtered ? { index: false, follow: true } : undefined,
+    openGraph: { title: `${title} | FlightSales`, description: DESCRIPTION, url: canonical },
+  };
+}
+
+export default async function Page({ searchParams }) {
+  const queryString = toQueryString(await searchParams);
+  const { initialData, catalogueTotal, page } = await loadSearch(queryString);
+  const crumbs = [{ href: '/', label: 'Home' }, { label: 'Aircraft for sale' }];
+  return (
+    <>
+      <JsonLd
+        data={graph(
+          breadcrumbs(crumbs, '/buy'),
+          initialData && listingCollection({
+            name: 'Aircraft for sale in Australia',
+            path: page > 1 ? `/buy?page=${page}` : '/buy',
+            listings: initialData.rows,
+            total: initialData.total,
+          }),
+        )}
+      />
+      <BuyPage
+        key={queryString}
+        initialQuery={queryString}
+        initialData={initialData}
+        catalogueTotal={catalogueTotal}
+      />
+    </>
+  );
 }

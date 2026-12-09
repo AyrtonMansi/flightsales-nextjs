@@ -3,14 +3,21 @@ import Link from 'next/link';
 import { useState } from 'react';
 import DealerAvatar from '../DealerAvatar';
 import { Icons } from '../Icons';
-import { useAircraft, submitLead } from '../../lib/hooks';
+import { useAircraft } from '../../lib/hooks/aircraft';
+import Turnstile from '../Turnstile';
+import { searchKey } from '../../lib/aircraftQuery';
 import ListingCard from '../ListingCard';
 
-const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave }) => {
-  const { aircraft: dealerListings, loading } = useAircraft({ dealerId: dealer?.id });
+const DealerDetailPage = ({ dealer, initialListings = null, savedIds, onSave }) => {
+  const dealerFilters = { dealerId: dealer?.id };
+  const { aircraft: dealerListings, loading } = useAircraft(
+    dealerFilters,
+    initialListings ? { key: searchKey(dealerFilters), rows: initialListings, total: initialListings.length } : null,
+  );
   const [contactSent, setContactSent] = useState(false);
   const [contactSending, setContactSending] = useState(false);
   const [contactErr, setContactErr] = useState(null);
+  const [turnstileToken, setTurnstileToken] = useState(null);
   const [contactForm, setContactForm] = useState({ name: '', email: '', phone: '', message: `Hi, I'd like to know more about the aircraft you have available at ${dealer?.name || 'your dealership'}.` });
 
   if (!dealer) return <section className="fs-container fs-empty-panel"><h1>Dealer profile unavailable</h1><p>This page may have moved or the listing may no longer be available.</p><Link className="fs-btn fs-btn-primary" href="/dealers">Browse dealers</Link></section>;
@@ -27,7 +34,28 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
     if (!message) { setContactErr('Add a short message for the dealer.'); return; }
     setContactSending(true); setContactErr(null);
     try {
-      await submitLead('contact', { name, email, phone: contactForm.phone.trim(), message: `[DEALER ENQUIRY: ${dealer.name}] ${message}` });
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'contact',
+          name,
+          email,
+          phone: contactForm.phone.trim(),
+          subject: `Dealer enquiry: ${dealer.name}`.slice(0, 180),
+          message,
+          turnstileToken,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const reasons = {
+          rate_limited: 'Too many messages from this connection. Please try again later.',
+          captcha_failed: 'Please complete the verification check and try again.',
+          too_long: 'That message is too long. Please shorten it and try again.',
+        };
+        throw new Error(reasons[body.error] || 'Could not send your message. Please try again.');
+      }
       setContactSent(true);
     } catch (err) { setContactErr(err.message || 'Could not send your message. Please try again.'); } finally { setContactSending(false); }
   };
@@ -36,11 +64,7 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
     <>
       <div style={{ background: "var(--fs-bg-2)", borderBottom: "1px solid var(--fs-line)" }}>
         <div className="fs-container" style={{ paddingTop: 32, paddingBottom: 32 }}>
-          {onBack && (
-            <button type="button" onClick={onBack} style={{ background: 'none', border: 0, padding: 0, marginBottom: 18, cursor: 'pointer', font: 'inherit', color: 'var(--fs-ink-3)', fontSize: 13, fontWeight: 600 }}>
-              ← All dealers
-            </button>
-          )}
+          <Link href="/dealers" className="fs-back-link">← All dealers</Link>
           <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
             <DealerAvatar dealer={dealer} style={{ width: 80, height: 80, fontSize: 22, borderRadius: 16 }} />
             <div style={{ flex: 1, minWidth: 220 }}>
@@ -112,6 +136,7 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
                       <label className="fs-form-label" htmlFor="dealer-contact-message">Message</label>
                       <textarea id="dealer-contact-message" className="fs-form-textarea" rows={4} required value={contactForm.message} onChange={e => setContactForm(f => ({...f, message: e.target.value}))} />
                     </div>
+                    <Turnstile onToken={setTurnstileToken} action="dealer-contact" />
                     <button className="fs-form-submit" type="submit" disabled={contactSending}>
                       {contactSending ? 'Sending…' : 'Send message'}
                     </button>

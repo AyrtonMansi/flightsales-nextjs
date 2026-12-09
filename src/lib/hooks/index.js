@@ -10,11 +10,10 @@
 //   - auth.js           — useAuth
 //   - profile.js        — useProfile
 //   - listings.js       — useMyListings, createListing, updateListing,
-//                         reportListing, uploadImage
-//   - enquiries.js      — useMyEnquiries, submitEnquiry
+//                         uploadImage
+//   - enquiries.js      — useMyEnquiries
 //   - saves.js          — useSavedAircraft
 //   - notifications.js  — useNotifications
-//   - leads.js          — submitLead
 //   - admin.js          — useAdminListings, useAdminUsers,
 //                         useAdminEnquiries, useAdminAudit,
 //                         useDealerApplications, useNewsArticles
@@ -31,11 +30,10 @@ export { useDealers, fetchDealerById } from './dealers';
 export { useNews } from './news';
 export { useAuth } from './auth';
 export { useProfile } from './profile';
-export { useMyListings, createListing, updateListing, reportListing, uploadImage } from './listings';
-export { useMyEnquiries, submitEnquiry } from './enquiries';
+export { useMyListings, createListing, updateListing, uploadImage } from './listings';
+export { useMyEnquiries } from './enquiries';
 export { useSavedAircraft } from './saves';
 export { useNotifications } from './notifications';
-export { submitLead } from './leads';
 export {
   useAdminListings,
   useAdminUsers,

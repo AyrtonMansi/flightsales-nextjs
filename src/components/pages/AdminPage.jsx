@@ -121,7 +121,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
 
           <div className="fs-admin-tabbody" id={`admin-panel-${activeTab}`} role="tabpanel" aria-labelledby={`admin-tab-${activeTab}`}>
             {activeTab === 'overview' && (
-              <>
+              <div className="fs-admin-overview">
                 <div style={{ marginBottom: 18 }}>
                   <h2 style={{ fontSize: 24, margin: 0, letterSpacing: '-0.025em' }}>Operations overview</h2>
                   <p style={{ color: 'var(--fs-ink-3)', fontSize: 13, marginTop: 4 }}>Review queues first, then platform health.</p>
@@ -164,7 +164,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
                     </button>
                   </section>
                 </div>
-              </>
+              </div>
             )}
 
             {activeTab === 'listings' && <ListingsTab />}
