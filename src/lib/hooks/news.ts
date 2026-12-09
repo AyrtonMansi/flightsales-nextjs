@@ -28,12 +28,15 @@ export interface UseNewsReturn {
   error: string | null;
 }
 
-export function useNews(limit: number = 6): UseNewsReturn {
-  const [articles, setArticles] = useState<NewsArticle[]>([]);
-  const [loading, setLoading] = useState(true);
+// `initial` is the list the server already rendered; when present the hook
+// starts populated and makes no request.
+export function useNews(limit: number = 6, initial: NewsArticle[] | null = null): UseNewsReturn {
+  const [articles, setArticles] = useState<NewsArticle[]>(initial || []);
+  const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initial) return undefined;
     let cancelled = false;
     async function fetch() {
       try {
@@ -55,6 +58,7 @@ export function useNews(limit: number = 6): UseNewsReturn {
     }
     fetch();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [limit]);
 
   return { articles, loading, error };

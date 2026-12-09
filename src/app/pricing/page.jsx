@@ -1,20 +1,12 @@
-import PageShell from '@/components/PageShell';
-
-const SITE = 'https://flightsales.com.au';
+import PricingPage from '@/components/pages/PricingPage';
 
 export const metadata = {
-  title: 'Pricing | FlightSales',
-  description: 'Recreational aircraft list free. Certified aircraft pay a flat $99 (or $99 + 0.025% above $500k). Dealer Lite from $49/mo.',
-  alternates: { canonical: `${SITE}/pricing` },
-  openGraph: {
-    title: 'Pricing | FlightSales',
-    description: 'Flat-rate listing fees + dealer plans from $49/mo.',
-    url: `${SITE}/pricing`,
-    siteName: 'FlightSales',
-    type: 'website',
-  },
+  title: 'Pricing',
+  description: 'Listing on FlightSales is free during launch access: no listing fees, no dealer subscription and no payment details required.',
+  alternates: { canonical: '/pricing' },
+  openGraph: { title: 'FlightSales pricing', description: 'Free during launch access. No listing fees or dealer subscriptions.', url: '/pricing' },
 };
 
 export default function Page() {
-  return <PageShell initialPage="pricing" />;
+  return <PricingPage />;
 }

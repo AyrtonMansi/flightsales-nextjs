@@ -1,13 +1,12 @@
-'use client';
+import PageIntro from '../PageIntro';
 
 const RefundsPage = () => (
   <>
-    <div className="fs-about-hero">
-      <div className="fs-container">
-        <h1 style={{ fontFamily: 'var(--fs-font)', fontSize: 40, fontWeight: 700, letterSpacing: '-0.03em' }}>Refunds & Cancellations</h1>
-        <p style={{ color: 'var(--fs-ink-3)', marginTop: 8, fontSize: 16 }}>Current launch-access policy. Last updated August 2026.</p>
-      </div>
-    </div>
+    <PageIntro
+      eyebrow="Policy"
+      title="Refunds & cancellations"
+      description="Current launch-access policy. Last updated August 2026."
+    />
 
     <section className="fs-section">
       <div className="fs-container fs-legal">

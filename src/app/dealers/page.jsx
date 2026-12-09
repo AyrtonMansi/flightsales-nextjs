@@ -1,20 +1,19 @@
-import PageShell from '@/components/PageShell';
+import DealersRoute from '@/components/routes/DealersRoute';
+import { fetchDealers } from '@/lib/server/listings';
 
-const SITE = 'https://flightsales.com.au';
+export const revalidate = 300;
 
 export const metadata = {
-  title: 'Verified aircraft dealers | FlightSales',
-  description: 'Browse verified aircraft dealerships across Australia.',
-  alternates: { canonical: `${SITE}/dealers` },
+  title: 'Aircraft dealers in Australia',
+  description: 'Browse verified aircraft dealers and brokers across Australia and view their current stock.',
+  alternates: { canonical: '/dealers' },
   openGraph: {
-    title: 'Verified aircraft dealers | FlightSales',
-    description: 'Browse verified aircraft dealerships across Australia.',
-    url: `${SITE}/dealers`,
-    siteName: 'FlightSales',
-    type: 'website',
+    title: 'Aircraft dealers in Australia | FlightSales',
+    description: 'Browse verified aircraft dealers across Australia.',
+    url: '/dealers',
   },
 };
 
-export default function Page() {
-  return <PageShell initialPage="dealers" />;
+export default async function Page() {
+  return <DealersRoute initialDealers={await fetchDealers()} />;
 }

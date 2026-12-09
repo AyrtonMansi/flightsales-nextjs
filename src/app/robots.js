@@ -1,35 +1,27 @@
-// Crawl rules. /admin, /auth, /dashboard and /api have no SEO value and
-// either expose personalised content or are programmatic endpoints — so
-// they're excluded explicitly to keep Google from wasting crawl budget
-// or indexing dashboards.
+// Crawl rules. /admin, /auth, /dashboard, /login and /api have no search
+// value and either expose personalised content or are programmatic
+// endpoints.
 //
-// While the pre-launch password wall is up we disallow everything: there
-// is nothing behind the gate a crawler can reach, so the only thing that
-// could get indexed is the gate itself. This flips automatically when the
-// gate comes down (see src/lib/siteGate.js) — one env var, no second step
-// to forget on launch day.
+// While the pre-launch password wall is up everything is disallowed: there
+// is nothing behind the gate a crawler can reach. This flips automatically
+// when the gate comes down (see src/lib/siteGate.js).
 
 import { isSiteGated } from '@/lib/siteGate';
-
-const SITE = 'https://flightsales.com.au';
+import { SITE_URL } from '@/lib/routes';
 
 export default function robots() {
   if (isSiteGated()) {
-    return {
-      rules: [{ userAgent: '*', disallow: '/' }],
-      host: SITE,
-    };
+    return { rules: [{ userAgent: '*', disallow: '/' }], host: SITE_URL };
   }
-
   return {
     rules: [
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin', '/auth/', '/dashboard', '/api/'],
+        disallow: ['/admin', '/auth/', '/dashboard', '/login', '/api/'],
       },
     ],
-    sitemap: `${SITE}/sitemap.xml`,
-    host: SITE,
+    sitemap: `${SITE_URL}/sitemap.xml`,
+    host: SITE_URL,
   };
 }

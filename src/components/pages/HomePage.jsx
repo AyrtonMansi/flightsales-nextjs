@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useApp } from '../AppProvider';
 import { Icons } from '../Icons';
 import HomeDiscovery from '../HomeDiscovery';
 import SupportPanel from '../SupportPanel';
@@ -9,7 +11,13 @@ import ListingCard from '../ListingCard';
 import AircraftImage from '../AircraftImage';
 import HeroSearchPro from '../hero/HeroSearchPro';
 import HeroIllustration from '../hero/HeroIllustration';
-import { useAircraft, useFeaturedAircraft, useLatestAircraft, useDealers, useNews } from '../../lib/hooks';
+import { useFeaturedAircraft, useLatestAircraft } from '../../lib/hooks/aircraft';
+import { useDealers } from '../../lib/hooks/dealers';
+import { useNews } from '../../lib/hooks/news';
+import { filtersToSearchParams } from '../../lib/filterReducer';
+import { searchSeed } from '../../lib/searchSeed';
+import { listingPath } from '../../lib/routes';
+import { formatDate } from '../../lib/format';
 import { useRotatingPlaceholder, AI_SEARCH_EXAMPLES } from '../../lib/useRotatingPlaceholder';
 import { parseAiQuery } from '../../lib/parseAiQuery';
 import { formatPriceFull } from '../../lib/format';
@@ -115,7 +123,7 @@ const SavedAircraftRail = ({ savedListings = [], onBrowse }) => {
       {savedPreview.length > 0 ? (
         <div className="fs-saved-aircraft-row" role="group" aria-label="Saved aircraft">
           {savedPreview.map((listing) => (
-            <Link key={listing.id} href={`/listings/${listing.id}`} className="fs-saved-aircraft-card">
+            <Link key={listing.id} href={listingPath(listing)} className="fs-saved-aircraft-card">
               <AircraftImage listing={listing} size="sm" className="fs-saved-aircraft-thumb" />
               <div className="fs-saved-aircraft-copy">
                 <div className="fs-saved-aircraft-title">{listing.title}</div>
@@ -139,7 +147,29 @@ const SavedAircraftRail = ({ savedListings = [], onBrowse }) => {
   );
 };
 
-const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilters, initialHomeData }) => {
+// Fallback used only when the server could not supply the home data (for
+// example a database outage during render): fetch it from the browser so the
+// page recovers on its own instead of showing an empty marketplace.
+function HomeWithClientData() {
+  const { aircraft: featured, loading: featuredLoading } = useFeaturedAircraft();
+  const { aircraft: latest, loading: latestLoading } = useLatestAircraft();
+  const { dealers } = useDealers();
+  const { articles: news } = useNews(3);
+  return (
+    <HomeContent
+      data={{ featured, latest, dealers, news, totalListings: latest.length }}
+      loading={featuredLoading || latestLoading}
+    />
+  );
+}
+
+export default function HomePage({ initialHomeData }) {
+  return initialHomeData ? <HomeContent data={initialHomeData} /> : <HomeWithClientData />;
+}
+
+function HomeContent({ data, loading = false }) {
+  const router = useRouter();
+  const { savedIds, savedListings, onSave } = useApp();
   const [searchCat, setSearchCat] = useState('');
   const [searchMake, setSearchMake] = useState('');
   const [searchState, setSearchState] = useState('');
@@ -150,22 +180,21 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
   const [aiQuery, setAiQuery] = useState('');
   const [recentSearches, setRecentSearches] = useState([]);
 
-  const hasServerData = !!initialHomeData;
-  const { aircraft: featuredFromDB, loading: featuredLoading } = useFeaturedAircraft();
-  const { aircraft: latestFromDB, loading: latestLoading } = useLatestAircraft();
-  const { dealers: dealersFromDB } = useDealers();
-  const { articles: newsFromDB } = useNews(3);
-  const { total: clientTotal } = useAircraft({ page: 1, pageSize: 1 });
+  const featured = data.featured || [];
+  const latest = data.latest || [];
+  const displayDealers = data.dealers || [];
+  const displayNews = data.news || [];
+  const showFeaturedLoading = loading;
+  const showLatestLoading = loading;
+  const marketplaceIsEmpty = !loading && featured.length === 0 && latest.length === 0 && !data.totalListings;
 
-  const featured = hasServerData ? initialHomeData.featured : featuredFromDB;
-  const latest = hasServerData ? initialHomeData.latest : latestFromDB;
-  const totalListings = hasServerData ? initialHomeData.totalListings : clientTotal;
-  const displayDealers = dealersFromDB;
-  const displayNews = newsFromDB;
-  const showFeaturedLoading = !hasServerData && featuredLoading;
-  const showLatestLoading = !hasServerData && latestLoading;
-
-  const marketplaceIsEmpty = !showFeaturedLoading && !showLatestLoading && featured.length === 0 && latest.length === 0 && totalListings === 0;
+  // Every search — typed, picked from the hero controls or replayed from
+  // history — becomes a /buy URL, so results are shareable and the server
+  // renders them.
+  const goToResults = (filters) => {
+    const qs = filtersToSearchParams(searchSeed(filters)).toString();
+    router.push(qs ? `/buy?${qs}` : '/buy');
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -193,9 +222,8 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
 
   const runSearch = (item) => {
     if (!item?.filters) return;
-    if (setSearchFilters) setSearchFilters(item.filters);
     if (!String(item.id || '').startsWith('suggest-')) saveRecentSearch(item);
-    setPage('buy');
+    goToResults(item.filters);
   };
 
   const clearRecentSearches = () => {
@@ -209,9 +237,8 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
     const trimmed = query.trim();
     if (!trimmed) return;
     const filters = parseAiQuery(trimmed);
-    if (setSearchFilters) setSearchFilters(filters);
     saveRecentSearch({ label: trimmed, filters });
-    setPage('buy');
+    goToResults(filters);
   };
 
   const handleManualSearch = () => {
@@ -223,12 +250,11 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
       else if (searchState) stateCode = searchState;
     }
     const filters = { cat: searchCat, make: searchMake, state: stateCode, country: countryCode, yearFrom, yearTo, priceFrom, priceTo, query: '' };
-    if (setSearchFilters) setSearchFilters(filters);
     saveRecentSearch({
       label: buildManualSearchLabel({ cat: searchCat, make: searchMake, state: cleanText(stateCode), country: cleanText(countryCode), yearFrom, yearTo, priceFrom, priceTo }),
       filters,
     });
-    setPage('buy');
+    goToResults(filters);
   };
 
   const rotatingPlaceholder = useRotatingPlaceholder(AI_SEARCH_EXAMPLES);
@@ -257,7 +283,7 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
       <HomeDiscovery />
       <div className="fs-home-utility-stack">
         <RecentSearchesRail recentSearches={recentSearches} onRun={runSearch} onClear={clearRecentSearches} />
-        <SavedAircraftRail savedListings={savedListings} onBrowse={() => setPage('buy')} />
+        <SavedAircraftRail savedListings={savedListings} onBrowse={() => router.push('/buy')} />
       </div>
 
       {marketplaceIsEmpty ? (
@@ -334,7 +360,7 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
                   <span className={`fs-news-tag ${String(a.category || '').toLowerCase()}`}>{a.category}</span>
                   <div className="fs-news-title">{a.title}</div>
                   <div className="fs-news-excerpt">{a.excerpt}</div>
-                  <div className="fs-news-footer"><span>{a.date}</span><span>{a.read_time} min read</span></div>
+                  <div className="fs-news-footer"><time dateTime={a.date}>{formatDate(a.date)}</time><span>{a.read_time || 5} min read</span></div>
                 </Link>
               ))}
             </div>
@@ -344,6 +370,4 @@ const HomePage = ({ setPage, savedIds, savedListings = [], onSave, setSearchFilt
       <div className="fs-container"><SupportPanel title="Ready to make your next move?" description="Find an aircraft that fits your flying, or introduce yours to its next owner." /></div>
     </>
   );
-};
-
-export default HomePage;
+}

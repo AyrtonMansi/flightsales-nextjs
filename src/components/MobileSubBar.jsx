@@ -1,23 +1,12 @@
-'use client';
+import Link from 'next/link';
 
-// Thin sub-header strip sitting directly below the main Nav on mobile.
-// Hosts secondary actions that should stay one tap away without
-// living inside the burger drawer — currently just the "Sell aircraft"
-// CTA, but the row can hold more chips later (e.g. Saved, Compare).
-//
-// Hidden on desktop (≥768px) via CSS — the desktop nav already has
-// a "List Aircraft" pill in the header actions area.
-
-export default function MobileSubBar({ setPage }) {
+// Thin strip directly below the main nav on mobile. Keeps the primary
+// seller action one tap away without opening the menu. Hidden at ≥768px,
+// where the header already carries a "List Aircraft" button.
+export default function MobileSubBar() {
   return (
     <div className="fs-mobile-subbar" aria-label="Quick actions">
-      <button
-        type="button"
-        className="fs-mobile-subbar-link"
-        onClick={() => setPage('sell')}
-      >
-        Sell aircraft →
-      </button>
+      <Link className="fs-mobile-subbar-link" href="/sell">Sell aircraft →</Link>
     </div>
   );
 }

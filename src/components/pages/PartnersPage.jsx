@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useActiveAffiliates } from '../../lib/hooks';
 import { AffiliateCard } from '../affiliates/AffiliateCTA';
+import PageIntro from '../PageIntro';
+import Link from 'next/link';
 
 // Public partner directory. Lists every active affiliate, grouped by
 // type. Partners that haven't moved past status='pending' don't appear
@@ -40,18 +42,11 @@ export default function PartnersPage() {
 
   return (
     <>
-      <section className="fs-about-hero">
-        <div className="fs-container">
-          <p className="fs-hero-eyebrow">
-            <span className="fs-hero-eyebrow-dot" />
-            Partners we work with
-          </p>
-          <h1>Buying an aircraft involves more than the aircraft.</h1>
-          <p className="fs-hero-sub" style={{ maxWidth: 640 }}>
-            Explore aviation service providers in one place. Choose a business to send an enquiry and discuss your requirements directly.
-          </p>
-        </div>
-      </section>
+      <PageIntro
+        eyebrow="Aviation services"
+        title="Buying an aircraft involves more than the aircraft."
+        description="Explore aviation service providers in one place. Choose a business to send an enquiry and discuss your requirements directly."
+      />
 
       <section className="fs-section">
         <div className="fs-container">
@@ -67,7 +62,7 @@ export default function PartnersPage() {
               <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>No partners listed yet</h3>
               <p style={{ fontSize: 14, color: 'var(--fs-ink-3)', maxWidth: 480, margin: '0 auto', lineHeight: 1.5 }}>
                 We&apos;re onboarding the first wave of finance, insurance, and maintenance
-                partners. Check back soon, or <a href="/contact" className="fs-link">get in touch</a> if
+                partners. Check back soon, or <Link href="/contact" className="fs-link">get in touch</Link> if
                 you run a business that should be on this page.
               </p>
             </div>

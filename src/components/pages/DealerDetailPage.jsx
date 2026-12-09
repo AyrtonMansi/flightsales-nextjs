@@ -3,11 +3,17 @@ import Link from 'next/link';
 import { useState } from 'react';
 import DealerAvatar from '../DealerAvatar';
 import { Icons } from '../Icons';
-import { useAircraft, submitLead } from '../../lib/hooks';
+import { useAircraft } from '../../lib/hooks/aircraft';
+import { submitLead } from '../../lib/hooks/leads';
+import { searchKey } from '../../lib/aircraftQuery';
 import ListingCard from '../ListingCard';
 
-const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave }) => {
-  const { aircraft: dealerListings, loading } = useAircraft({ dealerId: dealer?.id });
+const DealerDetailPage = ({ dealer, initialListings = null, savedIds, onSave }) => {
+  const dealerFilters = { dealerId: dealer?.id };
+  const { aircraft: dealerListings, loading } = useAircraft(
+    dealerFilters,
+    initialListings ? { key: searchKey(dealerFilters), rows: initialListings, total: initialListings.length } : null,
+  );
   const [contactSent, setContactSent] = useState(false);
   const [contactSending, setContactSending] = useState(false);
   const [contactErr, setContactErr] = useState(null);
@@ -36,11 +42,7 @@ const DealerDetailPage = ({ dealer, onBack, setSelectedListing, savedIds, onSave
     <>
       <div style={{ background: "var(--fs-bg-2)", borderBottom: "1px solid var(--fs-line)" }}>
         <div className="fs-container" style={{ paddingTop: 32, paddingBottom: 32 }}>
-          {onBack && (
-            <button type="button" onClick={onBack} style={{ background: 'none', border: 0, padding: 0, marginBottom: 18, cursor: 'pointer', font: 'inherit', color: 'var(--fs-ink-3)', fontSize: 13, fontWeight: 600 }}>
-              ← All dealers
-            </button>
-          )}
+          <Link href="/dealers" className="fs-back-link">← All dealers</Link>
           <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
             <DealerAvatar dealer={dealer} style={{ width: 80, height: 80, fontSize: 22, borderRadius: 16 }} />
             <div style={{ flex: 1, minWidth: 220 }}>

@@ -11,6 +11,7 @@ export default function AircraftImage({
   size = "md",
   style = {},
   showGallery = false,
+  eager = false,
 }) {
   const images = (Array.isArray(listing.images) ? listing.images : []).filter(
     (src) => typeof src === "string" && src,
@@ -30,6 +31,25 @@ export default function AircraftImage({
     setIndex(
       (current) => (current + direction + images.length) % images.length,
     );
+  // Swipe between photos on touch screens. Horizontal intent only, so a
+  // vertical page scroll that starts on the photo is never hijacked.
+  const touchStart = useRef(null);
+  const swipeHandlers = showGallery && images.length > 1 ? {
+    onTouchStart: (event) => {
+      const t = event.touches[0];
+      touchStart.current = { x: t.clientX, y: t.clientY };
+    },
+    onTouchEnd: (event) => {
+      const start = touchStart.current;
+      touchStart.current = null;
+      if (!start) return;
+      const t = event.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) change(dx < 0 ? 1 : -1);
+    },
+  } : {};
+  const isHero = size === "lg" || size === "full";
   const heights = { sm: "140px", md: "210px", lg: "440px", full: "100%" };
   const fallback = (
     <div className="fs-photo-placeholder">
@@ -41,6 +61,7 @@ export default function AircraftImage({
     <>
       <div
         className={`fs-aircraft-photo ${className}`}
+        {...swipeHandlers}
         style={{
           height: heights[size],
           position: "relative",
@@ -56,11 +77,15 @@ export default function AircraftImage({
             alt={`${listing.title || "Aircraft"} — photo ${index + 1} of ${images.length}`}
             fill
             sizes={
-              size === "lg" || size === "full"
-                ? "(max-width: 1024px) 100vw, 850px"
-                : "(max-width: 768px) 100vw, 33vw"
+              isHero
+                ? "(max-width: 960px) 100vw, 850px"
+                : size === "sm"
+                  ? "160px"
+                  : "(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 400px"
             }
-            priority={size === "lg" || size === "full"}
+            preload={isHero}
+            loading={isHero || eager ? "eager" : "lazy"}
+            fetchPriority={isHero ? "high" : undefined}
             onError={() => setFailed(imageUrl)}
             style={{ objectFit: "cover" }}
           />
@@ -109,11 +134,11 @@ export default function AircraftImage({
       </div>
       {showGallery && images.length > 1 && (
         <div
-          className="fs-photo-selector"
+          className="fs-photo-thumbs"
           role="group"
           aria-label="Choose an aircraft photo"
         >
-          {images.map((_, photoIndex) => (
+          {images.map((src, photoIndex) => (
             <button
               key={photoIndex}
               type="button"
@@ -121,7 +146,7 @@ export default function AircraftImage({
               aria-pressed={index === photoIndex}
               onClick={() => setIndex(photoIndex)}
             >
-              {photoIndex + 1}
+              <Image src={src} alt="" fill sizes="96px" style={{ objectFit: "cover" }} />
             </button>
           ))}
         </div>

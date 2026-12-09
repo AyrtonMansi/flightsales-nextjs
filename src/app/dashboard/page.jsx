@@ -1,14 +1,12 @@
-import PageShell from '@/components/PageShell';
-
-const SITE = 'https://flightsales.com.au';
+import DashboardRoute from '@/components/routes/DashboardRoute';
 
 export const metadata = {
-  title: 'Dashboard | FlightSales',
-  description: 'Manage your listings, enquiries, and saved aircraft.',
-  alternates: { canonical: `${SITE}/dashboard` },
+  title: 'Dashboard',
+  description: 'Manage your listings, enquiries and saved aircraft.',
+  alternates: { canonical: '/dashboard' },
   robots: { index: false, follow: false },
 };
 
 export default function Page() {
-  return <PageShell initialPage="dashboard" />;
+  return <DashboardRoute />;
 }
