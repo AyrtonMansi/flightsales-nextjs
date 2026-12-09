@@ -15,6 +15,7 @@ import { createClient, type User } from '@supabase/supabase-js';
 import { parseCsv, rowsToListings, type PreviewListingRow } from '../../../../lib/csv';
 import { MODELS_SEED } from '../../../../lib/aircraftCatalogueSeed';
 import { getBearerUser } from '../../../../lib/serverAuth';
+import { rateLimit } from '../../../../lib/ratelimit';
 
 interface CatalogueModel {
   slug: string;
@@ -102,9 +103,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   }
 
+  // Parsing can call a paid model per row; bound it per account.
+  const rl = await rateLimit(`bulk-parse:${auth.user.id}`, { limit: 20, windowMs: 60 * 60 * 1000 });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { ok: false, error: rl.unavailable ? 'abuse_protection_unavailable' : 'rate_limited' },
+      { status: rl.unavailable ? 503 : 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } },
+    );
+  }
+
   let body: { csv?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: 'invalid_json' }, { status: 400 }); }
   const csv = typeof body?.csv === 'string' ? body.csv : '';
+  if (csv.length > 2_000_000) return NextResponse.json({ ok: false, error: 'csv_too_large' }, { status: 413 });
   if (!csv.trim()) return NextResponse.json({ ok: false, error: 'empty_csv' }, { status: 400 });
 
   const rows = parseCsv(csv);

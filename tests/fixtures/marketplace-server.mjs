@@ -39,6 +39,7 @@ const aircraft = [
     "Aircraft fixture for automated UI verification.\n</script><script>window.__fixtureXss=true</script>",
   ifr: true,
   glass_cockpit: true,
+  seller_abn_verified: i === 0,
 }));
 const news = [
   {

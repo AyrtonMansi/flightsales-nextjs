@@ -751,7 +751,6 @@ const SellPage = ({ user, setPage }) => {
                                 description: formData.description,
                                 images: uploadedImages,
                                 specs: { engine: formData.engineType, propeller: formData.propeller },
-                                featured: selectedPlan !== 'Basic',
                               }, user.id);
                               setSubmitSuccess(true);
                             } catch (err) {

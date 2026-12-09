@@ -3,9 +3,10 @@
 // search results into HTML, so both always return the same rows for the
 // same filters. Pure — takes the client as an argument, imports no React.
 
-export const LISTING_SELECT =
-  '*, dealer:dealers(id, name, location, rating, verified), ' +
-  'seller:profiles!aircraft_user_id_profiles_fkey(abn_verified_at, abn_business_name)';
+// The seller's ABN badge is the denormalised aircraft.seller_abn_verified
+// flag (kept in step by a database trigger). Public queries never join
+// `profiles`, so that table can stay readable by its owner only.
+export const LISTING_SELECT = '*, dealer:dealers(id, name, location, rating, verified)';
 
 export const SEARCH_PAGE_SIZE = 12;
 

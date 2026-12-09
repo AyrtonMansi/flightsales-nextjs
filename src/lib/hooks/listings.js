@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabase';
 
 // User's own aircraft listings + the mutation surfaces (create, update,
-// upload image, report). Status flips by sellers are blocked at the DB
-// layer (block_seller_status_flip trigger); admin paths go through
-// /api/admin/listings.
+// upload image). The database decides which status changes a seller may make
+// (see SELLER_STATUS_ACTIONS in lib/statuses.js and the block_seller_status_flip
+// trigger); publishing and featuring go through /api/admin/listings.
 
 export function useMyListings(userId) {
   const [listings, setListings] = useState([]);
@@ -53,10 +53,13 @@ export function useMyListings(userId) {
 }
 
 export async function createListing(listingData, userId) {
+  // Moderation fields are set by the database (see the aircraft insert guard
+  // in supabase/migrations); never send them from the browser.
+  const { featured: _f, status: _s, dealer_id: _d, view_count: _v, rejection_reason: _r, ...content } = listingData;
   const { data, error } = await supabase
     .from('aircraft')
     .insert({
-      ...listingData,
+      ...content,
       user_id: userId,
       status: 'pending',
       images: listingData.images || []
@@ -76,26 +79,6 @@ export async function updateListing(id, patch) {
     .from('aircraft')
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', id)
-    .select()
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-// P1.8 — anyone can flag a listing as suspicious. Note: client callers
-// should prefer the /api/reports server route — it derives reporter
-// identity from the auth cookie rather than trusting body-supplied values.
-// This direct function is kept for back-compat with older surfaces.
-export async function reportListing({ aircraftId, reason, details, reporterUserId, reporterEmail }) {
-  const { data, error } = await supabase
-    .from('listing_reports')
-    .insert({
-      aircraft_id: aircraftId,
-      reason,
-      details: details || null,
-      reporter_user_id: reporterUserId || null,
-      reporter_email: reporterEmail || null,
-    })
     .select()
     .single();
   if (error) throw error;

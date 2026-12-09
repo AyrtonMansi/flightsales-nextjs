@@ -88,11 +88,13 @@ export async function POST(req) {
   }
 
   const supabase = adminClient();
-  if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 500 });
+  if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 503 });
 
-  // Look up target email if not supplied.
-  let recipientEmail = vars?.toEmail || null;
-  if (!recipientEmail && targetUserId) {
+  // The recipient is always the target account's own address — a
+  // caller-supplied address would turn this into an open mail relay for
+  // platform-branded email.
+  let recipientEmail = null;
+  if (targetUserId) {
     const { data: profile } = await supabase
       .from('profiles')
       .select('email')

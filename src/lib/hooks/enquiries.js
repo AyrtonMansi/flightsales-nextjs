@@ -6,11 +6,9 @@ import { supabase } from '../supabase';
 // (aircraft.user_id), so we don't rely solely on RLS to keep cross-
 // seller enquiries out of the response.
 //
-// submitEnquiry is the direct insert path. The /api/enquiries route is
-// the preferred caller — it adds rate-limiting, Turnstile validation,
-// listing-availability check, and side effects (admin notification,
-// in-app bell). This direct function is kept for callers that already
-// run server-side or have their own validation.
+// Enquiries are created by the /api/enquiries and /api/contact routes only —
+// they rate-limit, verify Turnstile, check the listing is available and send
+// the notifications. The browser has no insert access to this table.
 
 export function useMyEnquiries(userId) {
   const [enquiries, setEnquiries] = useState([]);
@@ -52,22 +50,4 @@ export function useMyEnquiries(userId) {
   };
 
   return { enquiries, loading, refetch: fetchEnquiries, updateStatus };
-}
-
-export async function submitEnquiry(aircraftId, enquiryData) {
-  const { data, error } = await supabase
-    .from('enquiries')
-    .insert({
-      aircraft_id: aircraftId,
-      name: enquiryData.name,
-      email: enquiryData.email,
-      phone: enquiryData.phone || null,
-      message: enquiryData.message,
-      finance_status: enquiryData.financeStatus || null,
-      status: 'new'
-    })
-    .select()
-    .single();
-  if (error) throw error;
-  return data;
 }

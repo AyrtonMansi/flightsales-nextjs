@@ -261,3 +261,13 @@ a.fs-mnav-item { text-decoration: none; }
   .fs-pricing-plan { padding: 22px; }
   .fs-pricing-heading { margin-top: 36px; font-size: 21px; }
 }
+
+/* Seller dashboard: the reviewer's note on a listing that needs changes. */
+.fs-listing-review-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #92400e;
+  max-width: 44ch;
+}

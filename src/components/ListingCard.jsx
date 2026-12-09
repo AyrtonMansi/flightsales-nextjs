@@ -64,7 +64,7 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook, priority = false }) 
           <div className="fs-card-foot-seller">
             {dealerVerified && <span className="fs-card-verified-icon" role="img" aria-label="Verified dealer">{Icons.shield}</span>}
             <span className="fs-card-seller-name" title={dealerName || undefined}>{dealerName || 'Private seller'}</span>
-            {listing.seller?.abn_verified_at && <span className="fs-card-abn-pill" title="Business ABN checked against ABR public data">ABN checked</span>}
+            {listing.seller_abn_verified && <span className="fs-card-abn-pill" title="Business ABN checked against ABR public data">ABN checked</span>}
           </div>
           <div className="fs-card-foot-meta">
             {location && <span className="fs-card-foot-location">{Icons.location}{location}</span>}

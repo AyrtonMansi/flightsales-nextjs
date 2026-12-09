@@ -161,7 +161,7 @@ const ListingDetail = ({ listing, similar = [], crumbs = [] }) => {
               </div>
               <ul className="fs-listing-trust">
                 {dealerVerified && <li><span aria-hidden="true">{Icons.check}</span> Dealer profile verified</li>}
-                {l.seller?.abn_verified_at && <li><span aria-hidden="true">{Icons.check}</span> Business ABN checked against ABR public data</li>}
+                {l.seller_abn_verified && <li><span aria-hidden="true">{Icons.check}</span> Business ABN checked against ABR public data</li>}
                 <li className="is-note">FlightSales does not inspect aircraft or guarantee seller-supplied listing data.</li>
               </ul>
             </div>

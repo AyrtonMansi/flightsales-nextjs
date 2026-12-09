@@ -22,6 +22,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import { getBearerUser } from '../../../lib/serverAuth';
+import { rateLimit } from '../../../lib/ratelimit';
 
 export const runtime = 'nodejs';
 
@@ -82,6 +83,15 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'unauthenticated' }, { status: 401 });
   }
 
+  // Each call is an outbound ABR lookup and can change the caller's role.
+  const rl = await rateLimit(`abn-verify:${auth.user.id}`, { limit: 8, windowMs: 60 * 60 * 1000 });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { ok: false, error: rl.unavailable ? 'abuse_protection_unavailable' : 'rate_limited' },
+      { status: rl.unavailable ? 503 : 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } },
+    );
+  }
+
   const guid = process.env.ABR_GUID;
   if (!guid) {
     // Soft-fail rather than crash — surface the config gap explicitly so
@@ -98,6 +108,25 @@ export async function POST(req: NextRequest) {
   const abn = String(body?.abn ?? '').replace(/\D+/g, '');
   if (!isValidAbn(abn)) {
     return NextResponse.json({ ok: false, error: 'invalid_abn' }, { status: 400 });
+  }
+
+  // An ABN identifies one business; it backs one dealer account. Without
+  // this, anyone could look up a well-known dealer's (public) ABN and claim
+  // its verified badge. A second account for the same business is an admin
+  // decision (/api/admin/users).
+  const { data: claimed } = await auth.adminC
+    .from('profiles')
+    .select('id')
+    .eq('abn', abn)
+    .not('abn_verified_at', 'is', null)
+    .neq('id', auth.user.id)
+    .limit(1);
+  if (claimed && claimed.length > 0) {
+    return NextResponse.json({
+      ok: false,
+      error: 'abn_already_claimed',
+      detail: 'This ABN is already verified on another FlightSales account. Contact support if that is your business.',
+    }, { status: 409 });
   }
 
   // Hit ABR.
@@ -177,7 +206,8 @@ export async function POST(req: NextRequest) {
     .eq('id', auth.user.id);
 
   if (upErr) {
-    return NextResponse.json({ ok: false, error: 'persist_failed', detail: upErr.message }, { status: 500 });
+    console.error('[abn-verify] persist failed', upErr.message);
+    return NextResponse.json({ ok: false, error: 'persist_failed' }, { status: 500 });
   }
 
   return NextResponse.json({

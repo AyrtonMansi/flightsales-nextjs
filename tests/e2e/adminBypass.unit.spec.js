@@ -32,7 +32,7 @@ test.describe('admin API has no shared-secret bypass', () => {
     test(`POST ${path} with x-internal-token is refused`, async ({ request }) => {
       const res = await request.post(path, {
         headers: {
-          'x-internal-token': '8547722bede062de5e554b29c6404b1771761a2a7e2138b35d519fe306fb0ea4',
+          'x-internal-token': 'any-value-must-be-refused',
           'Content-Type': 'application/json',
         },
         data: { id: 'x', userId: 'x', action: 'approve', event: 'listing.approved' },
