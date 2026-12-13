@@ -288,8 +288,8 @@ function HomeContent({ data, loading = false }) {
             </div>
             <div className="fs-hero-v3-right">
               <Image
-                src="/images/coastal-turboprop.webp"
-                alt="White and navy turboprop flying over the Australian coastline"
+                src="/images/jet-ascent.webp"
+                alt="Blue and white business jet climbing above the hills between two clouds"
                 width={1254} height={1254} className="fs-hero-photo"
                 sizes="(max-width: 540px) 100vw, (max-width: 960px) 500px, 540px"
                 preload
