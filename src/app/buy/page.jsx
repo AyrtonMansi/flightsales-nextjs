@@ -23,7 +23,7 @@ export async function generateMetadata({ searchParams }) {
     alternates: { canonical },
     // Filter combinations are endless; the curated /aircraft/... landing
     // pages are the indexable filtered views. Links are still followed.
-    robots: filtered ? { index: false, follow: true } : undefined,
+    ...(filtered ? {robots: { index: false, follow: true }} : {}),
     openGraph: { title: `${title} | FlightSales`, description: DESCRIPTION, url: canonical },
   };
 }

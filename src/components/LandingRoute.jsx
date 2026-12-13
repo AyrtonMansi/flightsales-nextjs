@@ -27,7 +27,7 @@ export async function landingMetadata(landing, searchParams) {
     title,
     description: landing.description,
     alternates: { canonical },
-    robots: empty ? { index: false, follow: true } : undefined,
+    ...(empty ? {robots: { index: false, follow: true }} : {}),
     openGraph: { title: `${title} | FlightSales`, description: landing.description, url: canonical },
   };
 }

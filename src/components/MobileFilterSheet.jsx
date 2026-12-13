@@ -4,8 +4,8 @@ import { useReducer, useRef } from 'react';
 import { Icons } from './Icons';
 import FilterColumn from './filters/FilterColumn';
 import { useDialog } from '../lib/useDialog';
-import { useAircraft } from '../lib/hooks';
-import { filterReducer, initialFilters, toQueryFilters, countActiveTotal } from '../lib/filterReducer';
+import { useFacets } from '../lib/useFacets';
+import { filterReducer, initialFilters, countActiveTotal } from '../lib/filterReducer';
 
 export default function MobileFilterSheet(props) {
   if (!props.open) return null;
@@ -17,17 +17,7 @@ function OpenFilterSheet({ onClose, state, dispatch, user }) {
   const [draft, draftDispatch] = useReducer(filterReducer, state);
   useDialog({ open: true, onClose, containerRef: sheetRef });
 
-  // Mobile filters are deliberately staged: users can make several changes
-  // without the results page shifting behind the sheet. We still calculate
-  // the prospective count so the primary CTA communicates the consequence
-  // before Apply. TBO remaining is derived client-side today, so that one
-  // case intentionally fetches the full narrowed set for an accurate count;
-  // all normal filters request a single row + exact DB count.
-  const draftQuery = toQueryFilters(draft);
-  const countQuery = draft.tboPctMin
-    ? draftQuery
-    : { ...draftQuery, page: 1, pageSize: 1 };
-  const { total: prospectiveTotal, loading: countLoading } = useAircraft(countQuery);
+  const { total: prospectiveTotal, loading: countLoading } = useFacets(draft);
   const activeCount = Math.max(0, countActiveTotal(draft) - (draft.search ? 1 : 0));
 
   const clearDraft = () => {
@@ -67,7 +57,7 @@ function OpenFilterSheet({ onClose, state, dispatch, user }) {
           <button type="button" className="fs-mfs-apply" onClick={apply}>
             {countLoading
               ? 'Updating…'
-              : `Show ${Number(prospectiveTotal || 0).toLocaleString()} ${prospectiveTotal === 1 ? 'aircraft' : 'aircraft'}`}
+              : prospectiveTotal == null ? 'Apply filters' : `Show ${Number(prospectiveTotal || 0).toLocaleString()} ${prospectiveTotal === 1 ? 'aircraft' : 'aircraft'}`}
           </button>
         </footer>
       </section>

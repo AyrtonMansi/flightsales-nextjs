@@ -243,6 +243,13 @@ SELECT t.expect('view counter RPC works for the service role', 'ok',
   $$SELECT public.increment_view_count('c0000000-0000-0000-0000-000000000001')$$);
 
 SELECT t.as('anon');
+SELECT t.expect_count('TBO remaining uses fractional hours',1,'SELECT FROM aircraft WHERE tbo_remaining>99 AND tbo_remaining<100');
+SELECT t.expect_count('facets retain alternatives when own filter misses',1,
+  $$SELECT WHERE aircraft_facet_counts('{"manufacturers":["Cirrus"],"states":["NSW"]}')#>>'{makeCounts,Cessna}'='1'$$);
+SELECT t.expect_count('facet total applies all filters',1,
+  $$SELECT WHERE aircraft_facet_counts('{"manufacturers":["Cirrus"],"states":["NSW"]}')->>'total'='0'$$);
+SELECT t.expect_count('facets support model, state, fractional time and engine life together',1,
+  $$SELECT WHERE aircraft_facet_counts('{"search":"172","states":["NSW"],"smohMax":"0.5","tboPctMin":"99"}')->>'total'='1'$$);
 SELECT t.expect_count('visitors see the approved listing', 1, 'SELECT 1 FROM public.aircraft');
 SELECT t.expect('visitors cannot call the view counter RPC', 'error',
   $$SELECT public.increment_view_count('c0000000-0000-0000-0000-000000000001')$$);

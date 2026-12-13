@@ -46,7 +46,8 @@ export function familyForModel(makeSlug, modelText) {
   const text = slugify(modelText);
   if (!text) return null;
   const families = familiesForMake(makeSlug).sort((a, b) => b.slug.length - a.slug.length);
-  return families.find((f) => text === f.slug || text.startsWith(`${f.slug}-`)) || null;
+  return families.find((f) => text === f.slug || text.startsWith(f.slug+'-') ||
+    (/\d$/.test(f.slug) && text.startsWith(f.slug) && /^[a-z]{1,3}(-|$)/.test(text.slice(f.slug.length)))) || null;
 }
 
 const HOME = { href: '/', label: 'Home' };

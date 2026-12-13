@@ -1,6 +1,9 @@
 'use client';
-import { useMemo } from 'react';
-import { useFacetUniverse } from './hooks/facetUniverse';
+import { useMemo, useEffect, useState } from 'react';
+import { supabase } from './supabase';
+import { isSupabaseConfigured } from './hooks/_shared';
+import { toQueryFilters } from './filterReducer';
+import { sanitizeSearchTerm, searchKey } from './aircraftQuery';
 
 // Faceted-search counts for the buy-page filter rail. For every
 // multi-pick filter (Make, Model, State, Condition, plus the advanced
@@ -14,12 +17,6 @@ import { useFacetUniverse } from './hooks/facetUniverse';
 // fixed-wing makers (we'd never see them) — but if "Cessna" is also
 // selected we don't multiply Cessna by itself.
 //
-// Implementation: pulls the full active-listing set once via useAircraft
-// (already cached at the page level) then computes counts client-side.
-// At ~10 ms per re-compute even for 10k rows. Past ~10k listings, swap
-// to a /api/search/facets Postgres group-by endpoint without changing
-// this hook's signature.
-
 // Sanitise a free-text search term the same way hooks/aircraft.js does
 // before splicing it into its PostgREST .or() filter (word chars, spaces,
 // hyphens, dots only). Applying the identical whitelist here — even
@@ -169,76 +166,44 @@ export function tallyBy(listings, field, keyFn = (v) => v) {
   return counts;
 }
 
-/**
- * Returns a counts-Map for every multi-pick filter facet. All counts
- * are computed against the universe of active listings, with the
- * matching subset re-computed per-facet to exclude that facet's own
- * filter (proper faceted-search semantics).
- *
- * Loading state: while the universe is fetching, returns empty maps —
- * the UI shows option labels without counts, never blocks selection.
- */
-export function useFacets(filterState) {
-  // Universe: every active listing's facetable columns only. Switched
-  // from useAircraft({}) to useFacetUniverse() — same row set, ~7x
-  // smaller payload (12 indexed columns vs full row + dealer + seller
-  // joins). Past 5,000 active listings, swap to a Postgres
-  // aircraft_facet_counts(jsonb) RPC that returns aggregated counts
-  // only and never sends row data over the wire.
-  const { rows: universe = [], loading } = useFacetUniverse();
+// One compact RPC result is shared by the filter rail and mobile sheet.
+const requests=new Map();
+const dimensions=["categoryCounts","makeCounts","modelCounts","stateCounts","countryCounts","conditionCounts","engineCountCounts","engineTypeCounts","engineMakeCounts","avSuiteCounts","autopilotCounts","damageCounts"];
+async function fetchCounts(key) {
+  const known=requests.get(key);
+  if (known && known.until>Date.now()) return known.promise;
+  const filters=Object.fromEntries(JSON.parse(key));
+  const promise=Promise.resolve(supabase.rpc('aircraft_facet_counts',{filters:JSON.stringify(filters)},{get:true}))
+    .then(({data,error})=>error || !data || Array.isArray(data) ? null : data)
+    .catch(()=>null);
+  if (requests.size>=32) requests.delete(requests.keys().next().value);
+  requests.set(key,{promise,until:Date.now()+10000});
+  return promise;
+}
 
-  // Stringified filter key keeps the memo dep shallow + stable across
-  // renders (the filterState object identity churns every render).
-  const filterKey = JSON.stringify(filterState);
-
-  return useMemo(() => {
-    if (loading || universe.length === 0) {
-      return {
-        loading,
-        total: 0,
-        makeCounts:        new Map(),
-        modelCounts:       new Map(),
-        categoryCounts:    new Map(),
-        stateCounts:       new Map(),
-        countryCounts:     new Map(),
-        conditionCounts:   new Map(),
-        engineCountCounts: new Map(),
-        engineTypeCounts:  new Map(),
-        engineMakeCounts:  new Map(),
-        avSuiteCounts:     new Map(),
-        autopilotCounts:   new Map(),
-        damageCounts:      new Map(),
-      };
+export function useFacets(state) {
+  const key=searchKey({...toQueryFilters(state),sortBy:null,search:sanitizeSearchTerm(state.search)});
+  const [result,setResult]=useState(null);
+  useEffect(()=>{
+    if(!isSupabaseConfigured()) return;
+    let current=true;
+    const timer=setTimeout(async()=>{
+      const data=await fetchCounts(key);
+      if(current) setResult({key,data});
+    },180);
+    return ()=>{current=false;clearTimeout(timer);};
+  },[key]);
+  const loading=isSupabaseConfigured() && result?.key!==key;
+  const data=result?.key===key ? result.data : null;
+  return useMemo(()=>{
+    const output={loading,total:data?.total,unavailable:!loading && !data};
+    for(const dimension of dimensions) {
+      const map=new Map(Object.entries(data?.[dimension]||{}));
+      if(!data) map.unavailable=true;
+      output[dimension]=map;
     }
-
-    // Per-facet matched set: drop the facet's own filter, apply the rest.
-    const subsetExcluding = (field) =>
-      universe.filter((l) => listingMatches(l, filterState, field));
-
-    return {
-      loading: false,
-      total: universe.length,
-      categoryCounts:    tallyBy(subsetExcluding('categories'),    'category'),
-      makeCounts:        tallyBy(subsetExcluding('manufacturers'), 'manufacturer'),
-      modelCounts:       tallyBy(subsetExcluding('models'),        'model'),
-      stateCounts:       tallyBy(subsetExcluding('states'),        'state'),
-      countryCounts:     tallyBy(subsetExcluding('countries'),     'country'),
-      conditionCounts:   tallyBy(subsetExcluding('conditions'),    'condition'),
-      engineCountCounts: tallyBy(subsetExcluding('engineCounts'),  'engine_count', String),
-      engineTypeCounts:  tallyBy(subsetExcluding('engineTypes'),   'engine_type'),
-      engineMakeCounts:  tallyBy(subsetExcluding('engineMakes'),   'engine_make'),
-      avSuiteCounts:     tallyBy(subsetExcluding('avionicsSuites'),'avionics_suite'),
-      autopilotCounts:   tallyBy(subsetExcluding('autopilots'),    'autopilot'),
-      damageCounts:      tallyBy(subsetExcluding('damageHistory'), 'damage_history'),
-    };
-    // filterKey stands in for filterState (see above) — the raw object
-    // is deliberately excluded so identity churn doesn't recompute.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    loading,
-    universe,
-    filterKey,
-  ]);
+    return output;
+  },[loading,data]);
 }
 
 /**
@@ -255,7 +220,7 @@ export function decorateAndSortByCount(options, counts, selectedValues = []) {
   return options
     .map((opt, originalIndex) => ({
       ...opt,
-      count: counts.get(opt.value) ?? 0,
+      count: counts.unavailable ? undefined : (counts.get(opt.value) ?? 0),
       _originalIndex: originalIndex,
     }))
     .sort((a, b) => {

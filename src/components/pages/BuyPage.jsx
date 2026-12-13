@@ -87,16 +87,13 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   }, [filterSignature]);
 
   const debouncedSearch = useDebouncedValue(state.search, 300);
-  // Engine-life-remaining is filtered in the browser (see aircraftQuery.js),
-  // so that one search loads its full result set and pages locally.
-  const clientPaged = !!state.tboPctMin;
   const queryFilters = useMemo(
     () => ({
       ...toQueryFilters(state),
       search: debouncedSearch || undefined,
-      ...(clientPaged ? {} : { page: resultPage, pageSize: PAGE_SIZE }),
+      page: resultPage, pageSize: PAGE_SIZE,
     }),
-    [state, debouncedSearch, resultPage, clientPaged],
+    [state, debouncedSearch, resultPage],
   );
   const [serverResult] = useState(() => (initialData ? { key: searchKey(queryFilters), ...initialData } : null));
   const { aircraft, loading, total, error, refetch } = useAircraft(queryFilters, serverResult);
@@ -107,12 +104,13 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
     track('search_submit', { source: 'buy_ai', len: query.trim().length });
   };
 
+  useEffect(()=>{
+    if(!loading) track('search_completed',{outcome:error?'unavailable':total?'matches':'empty'});
+  },[loading,error,total]);
   const activeFilterCount = countActiveTotal(state);
-  const resultTotal = clientPaged ? aircraft.length : total;
+  const resultTotal = total;
   const totalPages = Math.max(1, Math.ceil(resultTotal / PAGE_SIZE));
-  const pageRows = clientPaged
-    ? aircraft.slice((resultPage - 1) * PAGE_SIZE, resultPage * PAGE_SIZE)
-    : aircraft;
+  const pageRows = aircraft;
 
   // If the catalogue shrinks underneath a paged search, step back to the
   // last real page instead of showing an empty grid with a non-zero total.

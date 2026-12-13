@@ -1,5 +1,5 @@
 import { getPublicClient } from '@/lib/server/supabase';
-import { fetchInventoryIndex } from '@/lib/server/listings';
+import { readPages } from '@/lib/pages';
 import { SITE_URL, listingPath, dealerPath } from '@/lib/routes';
 import {
   AIRCRAFT_TYPES, STATE_NAMES, typePath, statePath, makePath, modelPath,
@@ -35,14 +35,19 @@ export default async function sitemap() {
   if (!supabase) return entries;
 
   try {
-    const [inventory, listings, articles, dealers] = await Promise.all([
-      fetchInventoryIndex(),
-      supabase.from('aircraft')
-        .select('id, title, year, manufacturer, model, city, state, updated_at')
-        .eq('status', 'active').order('updated_at', { ascending: false }).limit(45000),
-      supabase.from('news_articles').select('id, slug, date').eq('published', true),
-      supabase.from('dealers').select('id').eq('verified', true),
+    const [listings, articles, dealers] = await Promise.all([
+      readPages(()=>supabase.from('aircraft')
+        .select('id,title,year,manufacturer,model,city,state,category,updated_at').eq('status','active')),
+      readPages(()=>supabase.from('news_articles').select('id,slug,date').eq('published',true)),
+      readPages(()=>supabase.from('dealers').select('id').eq('verified',true)),
     ]);
+    const inventory={categories:{},states:{},manufacturers:{},models:[]};
+    for(const row of listings){
+      inventory.categories[row.category]=true;
+      inventory.states[row.state]=true;
+      if(row.manufacturer) inventory.manufacturers[row.manufacturer]=true;
+      if(row.manufacturer && row.model) inventory.models.push([row.manufacturer,row.model]);
+    }
 
     // Landing pages with stock.
     for (const type of AIRCRAFT_TYPES) {
@@ -69,7 +74,7 @@ export default async function sitemap() {
       entries.push({ url: url(path), changeFrequency: 'daily', priority: 0.7, lastModified: now });
     }
 
-    for (const listing of listings.data || []) {
+    for (const listing of listings) {
       entries.push({
         url: url(listingPath(listing)),
         lastModified: listing.updated_at ? new Date(listing.updated_at) : now,
@@ -77,7 +82,7 @@ export default async function sitemap() {
         priority: 0.8,
       });
     }
-    for (const article of articles.data || []) {
+    for (const article of articles) {
       entries.push({
         url: url(`/news/${encodeURIComponent(article.slug || article.id)}`),
         lastModified: article.date ? new Date(article.date) : now,
@@ -85,11 +90,11 @@ export default async function sitemap() {
         priority: 0.6,
       });
     }
-    for (const dealer of dealers.data || []) {
+    for (const dealer of dealers) {
       entries.push({ url: url(dealerPath(dealer)), lastModified: now, changeFrequency: 'weekly', priority: 0.6 });
     }
   } catch (error) {
-    console.error('[sitemap]', error?.message || error);
+    throw new Error('Sitemap temporarily unavailable', {cause:error});
   }
   return entries;
 }

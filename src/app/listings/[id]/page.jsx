@@ -57,7 +57,7 @@ export async function generateMetadata({ params }) {
     title,
     description,
     alternates: { canonical: path },
-    robots: listing.status === 'sold' ? { index: false, follow: true } : undefined,
+    ...(listing.status === 'sold' ? {robots: { index: false, follow: true }} : {}),
     openGraph: {
       title: `${title} | FlightSales`,
       description,

@@ -8,6 +8,13 @@
 // `profiles`, so that table can stay readable by its owner only.
 export const LISTING_SELECT = '*, dealer:dealers(id, name, location, rating, verified)';
 
+export const CARD_SELECT = [
+  'id,title,price,year,category,condition,manufacturer,model,state,city,country',
+  'created_at,updated_at,status,featured,images,ttaf,eng_hours,eng_tbo,rego,cruise_kts,range_nm',
+  'ifr,glass_cockpit,retractable,pressurised,dealer_id,seller_abn_verified',
+  'dealer:dealers(id,name,verified)',
+].join(',');
+
 export const SEARCH_PAGE_SIZE = 12;
 
 // Free text reaches PostgREST inside an `or=(...)` filter string. Strip
@@ -56,6 +63,8 @@ export function applyAircraftFilters(query, f = {}) {
     if (has(value) && Number.isFinite(num(value))) q = q[op](column, num(value));
   }
 
+  if (Number(f.tboPctMin)>0) q=q.gte('tbo_remaining',Number(f.tboPctMin));
+
   const flags = [
     ['ifr', f.ifrOnly], ['glass_cockpit', f.glassOnly], ['retractable', f.retractable],
     ['pressurised', f.pressurised], ['adsb_in', f.adsbIn], ['adsb_out', f.adsbOut],
@@ -98,17 +107,30 @@ export function filterByTboRemaining(rows, tboPctMin) {
 }
 
 export async function searchAircraft(client, filters = {}) {
-  const { data, error, count } = await applyAircraftFilters(
-    client.from('aircraft').select(LISTING_SELECT, { count: 'exact' }),
-    filters,
-  );
-  if (error) throw error;
-  const rows = filters.tboPctMin ? filterByTboRemaining(data || [], filters.tboPctMin) : (data || []);
-  return { rows, total: filters.tboPctMin ? rows.length : (count || 0) };
+  const query = (fields, f) => applyAircraftFilters(client.from('aircraft').select(fields, {count:'exact'}), f);
+  let result = await query(CARD_SELECT,filters);
+  // During the code-first rollout an older database can lack either column.
+  if (result.error?.code === '42703') {
+    const fields = CARD_SELECT.replace(',seller_abn_verified','');
+    if (Number(filters.tboPctMin)>0) {
+      const matched=[];
+      let offset=0;
+      while (true) {
+        const {data,error,count}=await query(fields,{...filters,page:null,limit:null,tboPctMin:null}).range(offset,offset+499);
+        if(error) throw error;
+        matched.push(...filterByTboRemaining(data,filters.tboPctMin));
+        offset+=data.length;
+        if(!data.length || offset>=count) break;
+      }
+      const start=((filters.page||1)-1)*(filters.pageSize||0);
+      return {rows:matched.slice(start,start+(filters.pageSize||filters.limit||matched.length)),total:matched.length};
+    }
+    result=await query(fields,filters);
+  }
+  if(result.error) throw result.error;
+  return {rows:result.data||[],total:result.count||0};
 }
 
-// Identity of a search — two filter objects with the same key return the
-// same rows. Lets the browser reuse results the server already rendered.
 export function searchKey(filters = {}) {
   const entries = Object.entries(filters)
     .filter(([, v]) => has(v) && !(Array.isArray(v) && v.length === 0))

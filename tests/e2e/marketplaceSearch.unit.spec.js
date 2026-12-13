@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { familyForModel } from '../../src/lib/landing';
 import { parseAiQuery } from '../../src/lib/parseAiQuery';
 import { filterByTboRemaining } from '../../src/lib/aircraftQuery';
 import { searchSeed } from '../../src/lib/searchSeed';
@@ -25,4 +26,9 @@ test('manual constraints are not reset by the text parser', () => {
 test('zero hours is full engine life, absent hours are unknown', () => {
   const rows = [0,500,null].map(eng_hours=>({eng_tbo:2000,eng_hours}));
   expect(filterByTboRemaining(rows,75)).toEqual(rows.slice(0,2));
+});
+
+test('family discovery accepts attached variant letters without merging unrelated numbers',()=>{
+  expect(familyForModel('cessna','172S Skyhawk')?.slug).toBe('172');
+  expect(familyForModel('cessna','1720')).toBeNull();
 });
