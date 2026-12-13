@@ -10,7 +10,7 @@ import DealerAvatar from '../DealerAvatar';
 import ListingCard from '../ListingCard';
 import AircraftImage from '../AircraftImage';
 import HeroSearchPro from '../hero/HeroSearchPro';
-import HeroIllustration from '../hero/HeroIllustration';
+import Image from 'next/image';
 import { useFeaturedAircraft, useLatestAircraft } from '../../lib/hooks/aircraft';
 import { useDealers } from '../../lib/hooks/dealers';
 import { useNews } from '../../lib/hooks/news';
@@ -276,7 +276,6 @@ function HomeContent({ data, loading = false }) {
 
   return (
     <>
-      {/* Hero search/copy are intentionally unchanged; only the campaign SVG asset changed. */}
       <section className="fs-hero fs-hero-v3">
         <div className="fs-container">
           <div className="fs-hero-v3-grid">
@@ -285,7 +284,15 @@ function HomeContent({ data, loading = false }) {
               <p className="fs-hero-sub">Browse aircraft listings from aviation businesses and private sellers.</p>
               <HeroSearchPro model={searchModel} />
             </div>
-            <div className="fs-hero-v3-right" aria-hidden="true"><HeroIllustration /></div>
+            <div className="fs-hero-v3-right">
+              <Image
+                src="/images/coastal-turboprop.webp"
+                alt="White and navy turboprop flying over the Australian coastline"
+                width={1254} height={1254} className="fs-hero-photo"
+                sizes="(max-width: 540px) 100vw, (max-width: 960px) 500px, 540px"
+                preload
+              />
+            </div>
           </div>
         </div>
       </section>

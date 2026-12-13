@@ -1,202 +1,92 @@
 'use client';
 
-// Aircraft type icon row — horizontal scroll of black silhouettes that
-// pre-fill the Type dropdown in the hero search when clicked.
-//
-// Design rules enforced across all 9:
-//   - 40x24 viewBox, plane heading LEFT (nose on the left)
-//   - 3-5 geometric primitives per icon (rect, ellipse, circle, or
-//     polygon path with L-segments only). No freehand Bezier
-//     curves — that's what made the previous pass read as
-//     "slightly off".
-//   - Whole or half-pixel coordinates so paths render crisp at 1x/2x/3x
-//   - Shared horizontal centerline (y=12) for top-down views so the
-//     row reads as a cohesive family at a glance
-//   - Top-down planform for fixed-wing where wingspan is the defining
-//     silhouette; side view for helicopter/gyrocopter where the
-//     rotor is the defining feature
-//
-// Type reference points (real aircraft used for proportions):
-//   Cessna 172   - single piston   - high wing, big spinner
-//   Beech Baron  - multi piston    - low wing twin, wing-mounted props
-//   Pilatus PC-12 / King Air - turboprop - low wing, large prop nacelles
-//   Citation Mustang - light jet   - swept wing, rear-mount engines
-//   Robinson R44 - helicopter      - side view, main + tail rotor + skids
-//   Sling 2 / Tecnam P92 - LSA     - low wing, slim, bubble canopy
-//   ASW 28       - glider          - very long thin wings
-//   Magni M16    - gyrocopter      - top rotor disc + pusher prop pod
-//   Generic quad - drone & eVTOL   - top-down quad
-//
-// Inline SVGs use currentColor so the active-state colour inversion
-// (white-on-ink) works without per-icon variants. Categories match
-// CATEGORIES in lib/constants.js so clicking pre-fills correctly.
+// Miniature aircraft profiles. Keep each recognisable at the 34 px phone size.
+// The light-blue infill picks out glazing, engines and the near wing.
+const sky = 'var(--fs-aircraft-detail, #57b8ed)';
+const glass = 'var(--fs-aircraft-glass, #e5f6ff)';
+
+function profile(shape) {
+  return <svg viewBox="0 0 64 48" fill="currentColor" aria-hidden="true"
+    strokeLinecap="round" strokeLinejoin="round">{shape}</svg>;
+}
+
+const single = profile(<>
+  <path d="M5 13h5l7 10 13-1 6-6h9l5 7 7 1 1 5-8 2H33L9 26l-6-1 1-2h4z"/>
+  <path fill={glass} d="M36 19h6v5h-9zm8 0h1l4 5h-5z"/>
+  <path d="M20 16l29-2 2 3-4 2H24z" fill={sky}/>
+  <path d="M28 18l11 12-3 6m17-6v5m5-16v15" stroke="currentColor" strokeWidth="2.1" fill="none"/>
+  <path d="M40 28l-11-9" stroke={sky} strokeWidth="2"/>
+  <circle cx="36" cy="36" r="3"/><circle cx="53" cy="36" r="2.3"/>
+</>);
+
+const twin = profile(<>
+  <path d="M31 3h3l3 12-2 4H22l-2-3zM23 29h13l1 4-3 12h-3L20 32z" fill={sky}/>
+  <path d="M9 16h4l5 6 20-3q9-1 17 3 5 2 0 4-8 4-17 3l-20-3-5 6H9l2-7-7-1 7-1z"/>
+  <path d="M28 12l5-3h10v7H33zM28 36l5 3h10v-7H33z"/>
+  <path d="M46 6v13m0 10v13" stroke="currentColor" strokeWidth="2.3"/>
+  <path fill={glass} d="M44 21l5 1v4l-5 1 1-3zM40 21h2v6h-2z"/>
+</>);
+
+const turbine = profile(<>
+  <path d="M4 8h8l10 13 21-1 6 4 9 2v4l-13 2H27q-7-1-12-6l-5-1z"/>
+  <path d="M3 8h17l-3 3H4zM28 30l-14 8h10l17-8z" fill={sky}/>
+  <path d="M59 17v22" stroke="currentColor" strokeWidth="2.5"/>
+  <path fill={glass} d="M41 22h3l5 4h-8z"/>
+  {[22,27,32,37].map(x=><rect key={x} x={x} y="23.5" width="2.5" height="3.5" rx="1" fill={glass}/>)}
+</>);
+
+const jet = profile(<>
+  <path d="M4 11h6l14 11 21-1q5 0 10 4l6 3q-1 3-11 3H28L10 26z"/>
+  <path d="M5 23h12l4 3H9zM12 38l17-11h14L19 38z" fill={sky}/>
+  <path d="M11 20h14v6H11l-4-3z" stroke={glass} strokeWidth="1.4"/>
+  <path d="M47 23h3l5 3h-8z" fill={glass}/>
+  {[29,34,39].map(x=><circle key={x} cx={x} cy="25" r="1.45" fill={glass}/>)}
+</>);
+
+const helicopter = profile(<>
+  <path d="M5 13h4l4 8 15 1 5-5h12q9 0 15 11c1 5-7 6-15 6H35l-10-8-18-2z"/>
+  <path d="M38 12v6m-24-6h45M36 33l-3 6m17-6 2 6m-27 0h29l4-2" fill="none" stroke="currentColor" strokeWidth="2.5"/>
+  <path fill={sky} d="M45 20q8 0 12 9H45zM35 20h7v9H32v-5z"/>
+  <circle cx="9" cy="23" r="6" fill="none" stroke={sky} strokeWidth="2.4"/>
+  <circle cx="9" cy="23" r="1.8"/>
+</>);
+
+const sport = profile(<>
+  <path d="M4 16h5l8 8 10 1c4-11 18-12 23 0l8 1v4q-11 4-25 2L8 26l-6-1 1-2h4z"/>
+  <path d="M30 25q7-14 17 0z" fill={sky}/>
+  <path d="M29 29l-14 6h13l14-6z" fill={sky}/>
+  <path d="M59 20v16m-9-4 2 5m-16-5-2 5" stroke="currentColor" strokeWidth="2"/>
+  <circle cx="34" cy="38" r="2.7"/><circle cx="52" cy="38" r="2.1"/>
+</>);
+
+const glider = profile(<>
+  <path d="M30 2h3l5 18v8l-5 18h-3l1-19v-6z" fill={sky}/>
+  <path d="M5 16h4l5 6 24-2q15-1 20 4-5 5-20 4l-24-2-5 6H5l3-8z"/>
+  <path d="M42 22q8-1 12 2-4 3-12 2z" fill={sky}/>
+</>);
+const gyro = profile(<>
+  <path d="M7 19h4l8 10h12l4-9q13-2 19 10c1 5-17 5-24 3L9 31z"/>
+  <path d="M11 12l45-3m-24 2 4 12m-12-5v17m10-2-4 6m17-6 2 6" stroke="currentColor" strokeWidth="2.5"/>
+  <path d="M38 22q9 0 13 7H38z" fill={sky}/>
+  <circle cx="30" cy="39" r="3"/><circle cx="49" cy="39" r="2.3"/>
+</>);
+const drone = profile(<>
+  <path d="M12 11l40 26M12 37l40-26" stroke="currentColor" strokeWidth="4"/>
+  <rect x="24" y="13" width="16" height="22" rx="6"/>
+  <rect x="28" y="16" width="8" height="6" rx="2" fill={sky}/>
+  {[[12,11],[52,11],[12,37],[52,37]].map(([x,y])=><circle key={x+'-'+y} cx={x} cy={y} r="8" fill="none" stroke={sky} strokeWidth="3"/>)}
+</>);
 
 export const TYPES = [
-  {
-    // Cessna 172 from above. Long fuselage running x=4..32, full-width
-    // high wing perpendicular at the cabin, small horizontal stab at
-    // the tail, prop spinner on the nose.
-    value: 'Single Engine Piston',
-    label: 'Single piston',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <circle cx="4" cy="12" r="1.6" />
-        <rect x="4" y="11" width="28" height="2" rx="1" />
-        <rect x="13" y="2" width="6" height="20" rx="1" />
-        <rect x="28" y="8" width="4" height="8" rx="0.7" />
-      </svg>
-    ),
-  },
-  {
-    // Beech Baron from above. Pointed nose (no engine in nose), low-wing
-    // monoplane with TWO engine nacelles on the wings; small prop disc
-    // hint ahead of each nacelle.
-    value: 'Multi Engine Piston',
-    label: 'Twin piston',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <path d="M 3 11 L 6 10 L 6 14 L 3 13 Z" />
-        <rect x="6" y="11" width="26" height="2" rx="1" />
-        <rect x="13" y="2" width="6" height="20" rx="1" />
-        <ellipse cx="15" cy="5" rx="1.9" ry="1.2" />
-        <ellipse cx="15" cy="19" rx="1.9" ry="1.2" />
-        <rect x="13" y="2.3" width="4" height="0.9" rx="0.3" />
-        <rect x="13" y="20.8" width="4" height="0.9" rx="0.3" />
-        <rect x="28" y="8" width="4" height="8" rx="0.7" />
-      </svg>
-    ),
-  },
-  {
-    // Pilatus PC-12 / King Air from above. Larger plane than the Baron
-    // and the wing has slight forward sweep (leading edge straight,
-    // trailing edge tapers inward toward the tail). Wider prop discs
-    // sized for 4/5-blade props.
-    value: 'Turboprop',
-    label: 'Turboprop',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <path d="M 3 11 L 6 10 L 6 14 L 3 13 Z" />
-        <rect x="6" y="10.5" width="24" height="3" rx="1.4" />
-        <path d="M 11 2 L 18 2 L 19 11 L 13 11 Z" />
-        <path d="M 11 22 L 18 22 L 19 13 L 13 13 Z" />
-        <ellipse cx="14" cy="5" rx="2.4" ry="1.6" />
-        <ellipse cx="14" cy="19" rx="2.4" ry="1.6" />
-        <rect x="11" y="2.3" width="6" height="1" rx="0.4" />
-        <rect x="11" y="20.7" width="6" height="1" rx="0.4" />
-        <rect x="28" y="7.5" width="3" height="9" rx="0.6" />
-      </svg>
-    ),
-  },
-  {
-    // Citation Mustang from above. Two distinguishing features:
-    // significant wing sweep (leading edges angle back from the wing
-    // root) and engine pods on the back fuselage sides instead of on
-    // the wings. T-tail at the rear.
-    value: 'Light Jet',
-    label: 'Jet',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <path d="M 4 10 L 6 10 L 6 14 L 4 14 L 2 12 Z" />
-        <rect x="6" y="10" width="20" height="4" rx="1.8" />
-        <path d="M 14 2 L 18 2 L 26 10 L 14 10 Z" />
-        <path d="M 14 22 L 18 22 L 26 14 L 14 14 Z" />
-        <ellipse cx="29" cy="8.5" rx="3" ry="1.5" />
-        <ellipse cx="29" cy="15.5" rx="3" ry="1.5" />
-        <rect x="30" y="8" width="3" height="8" rx="0.6" />
-        <path d="M 33 11 L 37 11.6 L 37 12.4 L 33 13 Z" />
-      </svg>
-    ),
-  },
-  {
-    // Robinson R44 / Bell JetRanger from the side. Long main-rotor
-    // disc at top, short mast, rounded forward cabin, slim tail boom,
-    // vertical tail rotor, skids underneath with two struts.
-    value: 'Helicopter',
-    label: 'Helicopter',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <rect x="5" y="4.5" width="22" height="1.4" rx="0.6" />
-        <rect x="15.4" y="5.9" width="1.6" height="2.6" rx="0.4" />
-        <path d="M 6 9 L 20 9 L 24 9 L 27 12 L 27 14 L 20 16 L 9 16 L 6 14 Z" />
-        <rect x="26" y="11.6" width="11" height="1.6" rx="0.6" />
-        <rect x="35" y="9.5" width="1.4" height="6" rx="0.4" />
-        <rect x="33.5" y="11.8" width="4" height="0.9" rx="0.3" />
-        <rect x="9" y="18" width="18" height="1" rx="0.4" />
-        <rect x="11" y="15.5" width="0.9" height="3" />
-        <rect x="24" y="15.5" width="0.9" height="3" />
-      </svg>
-    ),
-  },
-  {
-    // Sling 2 / Tecnam P92 from above. Low-wing sport profile to
-    // differentiate from the high-wing 172 — slimmer fuselage, smaller
-    // wing chord, bubble-canopy bulge mid-fuselage. Same small
-    // horizontal stab as a piston single.
-    value: 'LSA',
-    label: 'LSA',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <circle cx="5" cy="12" r="1.4" />
-        <rect x="5" y="11.2" width="25" height="1.6" rx="0.8" />
-        <ellipse cx="13" cy="12" rx="3" ry="1.6" />
-        <rect x="13" y="5" width="5" height="14" rx="0.8" />
-        <rect x="26" y="9.5" width="3" height="5" rx="0.5" />
-      </svg>
-    ),
-  },
-  {
-    // ASW 28 from above. Wingspan dominates the silhouette — long thin
-    // wings span the full viewBox width. Teardrop fuselage tapered
-    // both ends, tiny T-tail at the back.
-    value: 'Glider',
-    label: 'Glider',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <rect x="2" y="11.3" width="36" height="1.4" rx="0.7" />
-        <path d="M 5 12 L 12 10 L 26 10 L 31 12 L 26 14 L 12 14 Z" />
-        <rect x="24" y="8.5" width="3" height="7" rx="0.5" />
-        <rect x="22.5" y="8.5" width="6" height="1" rx="0.3" />
-      </svg>
-    ),
-  },
-  {
-    // Magni M16 from the side. Unpowered main rotor disc on top,
-    // central pod cabin, pusher-prop at the rear, two wheels.
-    // Top-down would just look like a helicopter — side view
-    // disambiguates via the pusher prop.
-    value: 'Gyrocopter',
-    label: 'Gyro',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <rect x="4" y="4.5" width="32" height="1.4" rx="0.6" />
-        <rect x="19.2" y="5.9" width="1.6" height="2.6" rx="0.4" />
-        <ellipse cx="19" cy="14" rx="6" ry="2.8" />
-        <rect x="25.5" y="10.5" width="1.4" height="7" rx="0.4" />
-        <rect x="24" y="13.6" width="4" height="0.9" rx="0.3" />
-        <circle cx="14" cy="20" r="1.4" />
-        <circle cx="24" cy="20" r="1.4" />
-      </svg>
-    ),
-  },
-  {
-    // Generic quadcopter from above — cross arms at right angles,
-    // central body, four propeller discs at the arm ends. Covers
-    // commercial drones AND manned eVTOLs (Joby, Lilium, Wisk)
-    // under one umbrella.
-    value: 'Drone & eVTOL',
-    label: 'Drone',
-    icon: (
-      <svg viewBox="0 0 40 24" fill="currentColor" aria-hidden="true">
-        <rect x="6" y="11.2" width="28" height="1.6" rx="0.8" />
-        <rect x="19.2" y="3" width="1.6" height="18" rx="0.8" />
-        <rect x="15" y="9" width="10" height="6" rx="1.5" />
-        <circle cx="6" cy="12" r="3" />
-        <circle cx="34" cy="12" r="3" />
-        <circle cx="20" cy="3" r="2.6" />
-        <circle cx="20" cy="21" r="2.6" />
-      </svg>
-    ),
-  },
+  {value:'Single Engine Piston',label:'Single piston',icon:single},
+  {value:'Multi Engine Piston',label:'Twin piston',icon:twin},
+  {value:'Turboprop',label:'Turboprop',icon:turbine},
+  {value:'Light Jet',label:'Jet',icon:jet},
+  {value:'Helicopter',label:'Helicopter',icon:helicopter},
+  {value:'LSA',label:'LSA',icon:sport},
+  {value:'Glider',label:'Glider',icon:glider},
+  {value:'Gyrocopter',label:'Gyro',icon:gyro},
+  {value:'Drone & eVTOL',label:'Drone',icon:drone},
 ];
 
 // Silhouette for a category value, e.g. TYPE_ICONS['Helicopter'].

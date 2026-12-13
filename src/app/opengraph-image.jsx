@@ -13,7 +13,7 @@ export default function OpengraphImage() {
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 72, background: '#0a0a0a', color: '#ffffff' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
           <div style={{ width: 72, height: 72, borderRadius: 18, background: BRAND_ACCENT, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="44" height="44" viewBox="0 0 16 16" style={{ transform: 'rotate(45deg)' }}>
+            <svg width="72" height="72" viewBox="0 0 64 64">
               <path d={BRAND_MARK_PATH} fill="#ffffff" />
             </svg>
           </div>

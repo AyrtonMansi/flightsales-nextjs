@@ -29,7 +29,7 @@ export default function HomeDiscovery() {
         </div>
         <div className="fs-category-grid">
           {types.map(([label, slug, category, detail]) => (
-            <Link className="fs-category-card" href={typePath(slug)} key={slug}>
+            <Link prefetch={false} className="fs-category-card" href={typePath(slug)} key={slug}>
               <span className="fs-category-symbol" aria-hidden="true">
                 {TYPE_ICONS[category] || Icons.plane}
               </span>

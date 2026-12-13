@@ -215,8 +215,8 @@
 
 /* ---------- Home: aircraft type tiles ---------- */
 .fs-category-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 16px 18px; text-decoration: none; color: inherit; }
-.fs-category-card .fs-category-symbol { padding: 0; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 12px; background: var(--fs-white); border: 1px solid var(--fs-line); color: var(--fs-ink); }
-.fs-category-card .fs-category-symbol svg { width: 38px; height: auto; }
+.fs-category-card .fs-category-symbol { padding: 0; width: 52px; height: 52px; align-items: center; justify-content: center; border-radius: 12px; background: #eff8ff; border: 1px solid #d7ecfa; color: #12436a; }
+.fs-category-card .fs-category-symbol svg { width: 46px; height: auto; }
 .fs-category-card-copy { display: grid; gap: 2px; min-width: 0; }
 .fs-category-card-copy h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
 .fs-category-card-copy p { margin: 0; font-size: 12px; line-height: 1.35; color: var(--fs-ink-3); }
@@ -229,7 +229,7 @@
   .fs-category-grid { gap: 8px; }
   .fs-category-card { grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 10px 12px; }
   .fs-category-card .fs-category-symbol { width: 40px; height: 40px; border-radius: 10px; }
-  .fs-category-card .fs-category-symbol svg { width: 28px; }
+  .fs-category-card .fs-category-symbol svg { width: 35px; }
   .fs-category-card-copy h3 { font-size: 14px; }
   .fs-category-card-copy p,
   .fs-category-card-arrow { display: none; }

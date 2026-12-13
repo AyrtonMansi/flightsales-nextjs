@@ -1,4 +1,5 @@
 'use client';
+import { BRAND_MARK_PATH } from '../lib/brandMark';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { Icons } from './Icons';
@@ -68,18 +69,9 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
       <nav className="fs-nav" aria-label="Primary navigation">
         <div className="fs-container fs-nav-inner">
           <Link href="/" className="fs-nav-logo" aria-label="FlightSales — home">
-            {/* Brand lockup — the vetted Bootstrap `airplane-fill` mark
-                (MIT, a true commercial-airliner planform, not Lucide's
-                paper-plane "send" glyph) set into a solid accent tile.
-                The tile reads as a real brand mark rather than a bare
-                inline icon; the plane is rotated 45° so it ascends
-                (lift / take-off) instead of pointing straight up. Reusing
-                the vetted path avoids the hand-drawn-silhouette distortion
-                that bit earlier logo attempts.
-                Source: https://icons.getbootstrap.com/icons/airplane-fill/ */}
             <span className="fs-nav-logo-tile" aria-hidden="true">
-              <svg className="fs-nav-logo-mark" width="17" height="17" viewBox="0 0 16 16" fill="currentColor">
-                <path d="M6.428 1.151C6.708.591 7.213 0 8 0s1.292.592 1.572 1.151C9.861 1.73 10 2.431 10 3v3.691l5.17 2.585a1.5 1.5 0 0 1 .83 1.342V12a.5.5 0 0 1-.582.493l-5.507-.918-.375 2.253 1.318 1.318A.5.5 0 0 1 10.5 16h-5a.5.5 0 0 1-.354-.854l1.319-1.318-.376-2.253-5.507.918A.5.5 0 0 1 0 12v-1.382a1.5 1.5 0 0 1 .83-1.342L6 6.691V3c0-.568.14-1.271.428-1.849Z" />
+              <svg className="fs-nav-logo-mark" width="32" height="32" viewBox="0 0 64 64" fill="currentColor">
+                <path d={BRAND_MARK_PATH} />
               </svg>
             </span>
             <span className="fs-nav-logo-text">
