@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '../lib/hooks/auth';
+import { dashboardPath } from '../lib/accountPaths';
 import { useProfile } from '../lib/hooks/profile';
 import { useSavedAircraft } from '../lib/hooks/saves';
 import { onToast } from '../lib/toast';
@@ -30,8 +31,6 @@ export function useApp() {
   return ctx;
 }
 
-const DASHBOARD_TABS = ['overview', 'saved', 'listings', 'enquiries', 'profile'];
-
 // Pages where the mobile "Sell aircraft" shortcut is redundant or out of
 // place (already selling, a focused sign-in surface, or signed-in tooling).
 const NO_SUBBAR = new Set(['sell', 'login', 'dashboard', 'admin', 'auth']);
@@ -52,18 +51,11 @@ export default function AppProvider({ children, footer = null }) {
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState(null);
-  const [dashboardTab, setDashboardTab] = useState('overview');
   const [demoUser, setDemoUser] = useState(null);
 
   const { user: authUser, loading: authLoading, signIn, signUp, signInWithGoogle, signOut, resetPassword } = useAuth();
-  const { profile, loading: profileLoading } = useProfile(authUser?.id);
-  const { savedIds, savedListings, toggleSave } = useSavedAircraft(authUser?.id);
-
-  // Deep link: /dashboard?tab=saved
-  useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get('tab');
-    if (DASHBOARD_TABS.includes(tab)) setDashboardTab(tab);
-  }, [pathname]);
+  const { profile, loading: profileLoading, error: profileError, refetch: reloadProfile, updateProfile: persistProfile } = useProfile(authUser?.id);
+  const { savedIds, savedListings, toggleSave } = useSavedAircraft(profile && !profile.suspended_at ? profile.id : null);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => { setMobileOpen(false); }, [pathname]);
@@ -79,7 +71,7 @@ export default function AppProvider({ children, footer = null }) {
   useEffect(() => { installErrorLogger(); }, []);
 
   const user = useMemo(() => {
-    if (!authUser) return null;
+    if (!authUser || !profile || profile.suspended_at) return null;
     const meta = authUser.user_metadata || {};
     return {
       id: authUser.id,
@@ -91,11 +83,10 @@ export default function AppProvider({ children, footer = null }) {
       location: profile?.location || '',
       // Role comes only from the database row. Admins are flagged with
       // profiles.role = 'admin'; nothing client-side can grant it.
-      role: profile?.role === 'admin' ? 'admin' : (profile?.is_dealer ? 'dealer' : 'private'),
-      // Fall back to signup metadata while the profile row is still being
-      // created (race immediately after sign-up).
-      account_type: profile?.account_type || meta.account_type || 'private',
-      pending_dealer: !!profile?.pending_dealer || meta.account_type === 'business',
+      role: profile.role === 'admin' ? 'admin' : (profile.is_dealer || profile.role === 'dealer' ? 'dealer' : 'private'),
+      account_type: profile.account_type === 'business' ? 'business' : 'private',
+      pending_dealer: !!profile.pending_dealer,
+      dealer_id: profile.dealer_id || null,
       // ABN verification gates business accounts before any listing or
       // bulk-import path.
       abn: profile?.abn || null,
@@ -113,6 +104,11 @@ export default function AppProvider({ children, footer = null }) {
   }, [authUser, profile]);
 
   const effectiveUser = demoUser || user;
+  const updateProfile = useCallback(async (updates) => {
+    if (!demoUser) return persistProfile(updates);
+    setDemoUser(current => current && { ...current, ...updates });
+  }, [demoUser, persistProfile]);
+  const unavailable = !demoUser && !!authUser && (profileError || !!profile?.suspended_at);
   // The session is known, and (for a signed-in user) so is their role.
   const sessionReady = !!demoUser || (!authLoading && (!authUser || !profileLoading));
 
@@ -131,16 +127,18 @@ export default function AppProvider({ children, footer = null }) {
   }, [router]);
 
   const loginDemo = useCallback((role) => {
-    if (!DEMO_ENABLED) return;
+    if (!DEMO_ENABLED || authUser) return;
     setDemoUser({
+      demo: true,
       id: `demo-${role}`,
       email: `${role}@flightsales.demo`,
       full_name: `Demo ${role.charAt(0).toUpperCase()}${role.slice(1)}`,
-      role,
+      role: role === 'business' ? 'private' : role,
+      account_type: role === 'business' ? 'business' : 'private',
       created_at: new Date().toISOString(),
     });
     router.push(role === 'admin' ? '/admin' : '/dashboard');
-  }, [router]);
+  }, [router, authUser]);
 
   // While a sign-out is in flight the account guard below must stand down:
   // the page that triggered it sends the visitor home, and a competing
@@ -163,24 +161,27 @@ export default function AppProvider({ children, footer = null }) {
   // the session and role are known, so a signed-in admin is not bounced
   // through the wrong dashboard while their profile loads.
   useEffect(() => {
-    if (!sessionReady || signingOut.current) return;
+    if (!sessionReady || signingOut.current || unavailable) return;
     if (page === 'dashboard') {
-      if (!effectiveUser) router.replace('/login?next=/dashboard');
+      if (!effectiveUser) {
+        const next = dashboardPath(new URLSearchParams(window.location.search).get('tab'));
+        router.replace('/login?next=' + encodeURIComponent(next));
+      }
       else if (effectiveUser.role === 'admin') router.replace('/admin');
     } else if (page === 'admin' && effectiveUser?.role !== 'admin') {
       router.replace(effectiveUser ? '/dashboard' : '/login');
     }
-  }, [page, sessionReady, effectiveUser, router]);
+  }, [page, sessionReady, effectiveUser, router, unavailable]);
 
   const onSave = useCallback(async (id) => {
-    if (!authUser) { setToast('Sign in to save aircraft'); return; }
+    if (!user) { setToast('Sign in to save aircraft'); return; }
     try {
       const isSaved = await toggleSave(id);
       if (isSaved !== null) setToast(isSaved ? 'Added to watchlist' : 'Removed from watchlist');
     } catch {
       setToast('Could not update your watchlist. Please try again.');
     }
-  }, [authUser, toggleSave]);
+  }, [user, toggleSave]);
 
   const value = useMemo(() => ({
     page,
@@ -193,12 +194,12 @@ export default function AppProvider({ children, footer = null }) {
     loginDemo,
     savedIds, savedListings, onSave,
     navigate, openListing, openDealer,
-    dashboardTab, setDashboardTab,
+    updateProfile,
     showToast: setToast,
   }), [
     page, user, effectiveUser, sessionReady, authLoading,
     signIn, signUp, signInWithGoogle, resetPassword, handleSignOut, loginDemo,
-    savedIds, savedListings, onSave, navigate, openListing, openDealer, dashboardTab,
+    savedIds, savedListings, onSave, navigate, openListing, openDealer, updateProfile,
   ]);
 
   const toastNode = toast && (
@@ -221,14 +222,20 @@ export default function AppProvider({ children, footer = null }) {
         setPage={navigate}
         setMobileOpen={setMobileOpen}
         mobileOpen={mobileOpen}
-        user={user}
+        user={effectiveUser}
         signOut={handleSignOut}
-        setDashboardTab={setDashboardTab}
       />
       {!NO_SUBBAR.has(page) && <MobileSubBar />}
       <Breadcrumbs />
       <main id="main-content" className={`fs-page fs-page-${page}`} tabIndex={-1}>
-        {children}
+        {unavailable && ['admin', 'sell', 'dashboard', 'login'].includes(page) ? (
+          <section className="fs-container" style={{paddingBlock:64}} role="alert">
+            <h1>{profileError ? 'Account temporarily unavailable' : 'Account suspended'}</h1>
+            <p>{profileError ? 'We couldn’t load your account. Try again to continue.' : 'Please contact FlightSales support for help with your account.'}</p>
+            {profileError && <button type="button" className="fs-btn-primary" onClick={reloadProfile}>Try again</button>}
+            <button type="button" className="fs-btn-outline" onClick={handleSignOut}>Sign out</button>
+          </section>
+        ) : children}
       </main>
       {footer}
       {toastNode}

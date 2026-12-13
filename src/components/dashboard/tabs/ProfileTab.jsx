@@ -44,20 +44,20 @@ export default function ProfileTab({
         ) : (
           <>
             <div className="fs-form-group">
-              <label className="fs-form-label">Full Name</label>
-              <input
+              <label className="fs-form-label" htmlFor="profile-name">Full Name</label>
+              <input id="profile-name" required
                 className="fs-form-input"
                 value={profileData.full_name}
                 onChange={(e) => setProfileData({ ...profileData, full_name: e.target.value })}
               />
             </div>
             <div className="fs-form-group">
-              <label className="fs-form-label">Email</label>
-              <input className="fs-form-input" value={profileData.email} disabled />
+              <label className="fs-form-label" htmlFor="profile-email">Email</label>
+              <input id="profile-email" className="fs-form-input" value={profileData.email} disabled />
             </div>
             <div className="fs-form-group">
-              <label className="fs-form-label">Phone</label>
-              <input
+              <label className="fs-form-label" htmlFor="profile-phone">Phone</label>
+              <input id="profile-phone"
                 className="fs-form-input"
                 value={profileData.phone}
                 onChange={(e) => setProfileData({ ...profileData, phone: e.target.value })}
@@ -65,8 +65,8 @@ export default function ProfileTab({
               />
             </div>
             <div className="fs-form-group">
-              <label className="fs-form-label">Location</label>
-              <input
+              <label className="fs-form-label" htmlFor="profile-location">Location</label>
+              <input id="profile-location"
                 className="fs-form-input"
                 value={profileData.location}
                 onChange={(e) => setProfileData({ ...profileData, location: e.target.value })}
@@ -77,7 +77,7 @@ export default function ProfileTab({
               <button
                 className="fs-form-submit"
                 onClick={onSave}
-                disabled={savingProfile}
+                disabled={savingProfile || !profileData.full_name.trim()}
                 style={{ opacity: savingProfile ? 0.7 : 1 }}
               >
                 {savingProfile ? 'Saving...' : 'Save Changes'}

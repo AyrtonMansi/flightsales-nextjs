@@ -1,4 +1,6 @@
 'use client';
+import { useSearchParams } from 'next/navigation';
+import { dashboardPath, dashboardTab } from '../../lib/accountPaths';
 import dynamic from 'next/dynamic';
 import { useApp } from '../AppProvider';
 import RouteLoading from '../RouteLoading';
@@ -9,30 +11,30 @@ const DashboardPage = dynamic(() => import('../pages/DashboardPage'), { loading:
 const BusinessDashboardPage = dynamic(() => import('../pages/BusinessDashboardPage'), { loading: () => <RouteLoading label="Loading your dashboard" /> });
 
 export default function DashboardRoute() {
-  const {
-    effectiveUser, sessionReady, navigate, signOut,
-    savedIds, savedListings, onSave, openListing, dashboardTab, setDashboardTab,
-  } = useApp();
+  const { effectiveUser: user, sessionReady, navigate, signOut, savedListings, onSave, updateProfile } = useApp();
+  const tab = dashboardTab(useSearchParams().get('tab'));
 
-  // AppProvider redirects signed-out visitors to /login and admins to /admin.
-  if (!sessionReady || !effectiveUser || effectiveUser.role === 'admin') {
+  // AppProvider handles access failures and sends admins to the MFA gate.
+  if (!sessionReady || !user || user.role === 'admin') {
     return <RouteLoading label="Loading your dashboard" />;
   }
 
-  if (effectiveUser.role === 'dealer') {
-    return <BusinessDashboardPage user={effectiveUser} setPage={navigate} signOut={signOut} onSelectListing={openListing} />;
-  }
+  const business = user.account_type === 'business' || user.role === 'dealer';
+  const Workspace = business ? BusinessDashboardPage : DashboardPage;
+  const activeTab = business
+    ? (tab === 'profile' ? 'business' : tab)
+    : (tab === 'business' || tab === 'bulk' ? 'overview' : tab);
   return (
-    <DashboardPage
-      user={effectiveUser}
+    <Workspace
+      key={user.id}
+      user={user}
       setPage={navigate}
       signOut={signOut}
-      savedIds={savedIds}
       savedListings={savedListings}
       onSave={onSave}
-      onSelectListing={openListing}
-      activeTab={dashboardTab}
-      setActiveTab={setDashboardTab}
+      updateProfile={updateProfile}
+      activeTab={activeTab}
+      setActiveTab={next => window.history.replaceState(null, '', dashboardPath(next))}
     />
   );
 }

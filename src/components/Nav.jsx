@@ -1,4 +1,5 @@
 'use client';
+import { dashboardPath } from '../lib/accountPaths';
 import { BRAND_MARK_PATH } from '../lib/brandMark';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
@@ -20,7 +21,7 @@ import UserAvatar from './UserAvatar';
 //   - Browse / Account section dividers
 //   - Sign-out, Dashboard, Saved, My Listings reachable from the drawer
 //     (used to be desktop-dropdown only — invisible on mobile)
-const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashboardTab }) => {
+const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
   const drawerRef = useRef(null);
@@ -30,8 +31,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
   // Dashboard each land where the user expects rather than always dumping
   // them on Overview.
   const goDashboard = (tab) => () => {
-    if (setDashboardTab) setDashboardTab(tab);
-    setPage('dashboard');
+    setPage(dashboardPath(tab));
     setDropdownOpen(false);
     setMobileOpen(false);
   };
@@ -97,7 +97,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
           <div className="fs-nav-actions">
             {user ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                <NotificationBell user={user} setPage={setPage} />
+                {!user.demo && <NotificationBell user={user} setPage={setPage} />}
                 <div ref={dropdownRef} style={{ position: 'relative' }}>
                   <button
                     className="fs-nav-avatar-btn"
@@ -110,9 +110,11 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
                   </button>
                   {dropdownOpen && (
                     <div className="fs-nav-dropdown" id="fs-account-menu" onKeyDown={e => { if (e.key === 'Escape') { setDropdownOpen(false); dropdownRef.current?.querySelector('button')?.focus(); } }}>
-                      <button onClick={goDashboard('overview')}>Dashboard</button>
-                      <button onClick={goDashboard('saved')}>Saved aircraft</button>
-                      <button onClick={goDashboard('listings')}>My listings</button>
+                      {user.role === 'admin' ? <button onClick={go('admin')}>Admin dashboard</button> : <>
+                        <button onClick={goDashboard('overview')}>Dashboard</button>
+                        <button onClick={goDashboard('saved')}>Saved aircraft</button>
+                        <button onClick={goDashboard('listings')}>My listings</button>
+                      </>}
                       <div className="fs-nav-dropdown-sep" />
                       <button className="danger" onClick={handleSignOut}>Sign out</button>
                     </div>
@@ -134,7 +136,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
               opening the drawer. Hidden on desktop (the desktop
               actions block already carries them). */}
           <div className="fs-nav-mobile-shortcuts">
-            {user && <NotificationBell user={user} setPage={setPage} />}
+            {user && !user.demo && <NotificationBell user={user} setPage={setPage} />}
             <button
               type="button"
               className="fs-nav-mobile-profile"
@@ -190,7 +192,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
             <div className="fs-mnav-id-text">
               <p className="fs-mnav-name">{user.full_name || user.email}</p>
               <p className="fs-mnav-sub">
-                {user.role === 'admin' ? 'Admin' : (user.role === 'dealer' ? 'Business account' : 'Private Seller')}
+                {user.role === 'admin' ? 'Admin' : (user.role === 'dealer' || user.account_type === 'business' ? 'Business account' : 'Private Seller')}
               </p>
             </div>
           </div>
@@ -223,6 +225,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
         {user && (
           <div className="fs-mnav-section">
             <p className="fs-mnav-section-label">Account</p>
+            {user.role !== 'admin' && <>
             <button className="fs-mnav-item" onClick={goDashboard('overview')}>
               <span className="fs-mnav-item-icon" aria-hidden="true">{Icons.home}</span>
               <span className="fs-mnav-item-label">Dashboard</span>
@@ -235,6 +238,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
               <span className="fs-mnav-item-icon" aria-hidden="true">{Icons.plane}</span>
               <span className="fs-mnav-item-label">My listings</span>
             </button>
+            </>}
             {user.role === 'admin' && (
               <button className="fs-mnav-item" onClick={go('admin')}>
                 <span className="fs-mnav-item-icon" aria-hidden="true">{Icons.shield}</span>

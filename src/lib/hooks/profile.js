@@ -1,85 +1,67 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../supabase';
 
-// Per-user profile fetch + updateProfile mutation. RLS enforces that
-// the authenticated user can only update their own row, AND the
-// profiles column-lock trigger blocks writes to role / is_dealer /
-// abn_* / pending_dealer / suspended_at / subscription_* — those
-// are admin-only via /api/admin/users.
+async function loadProfile(id) {
+  const read = () => supabase.from('profiles').select('*').eq('id', id).maybeSingle();
+  const result = await read();
+  if (result.error) throw result.error;
+  if (result.data) return result.data;
+
+  // The signup trigger may not have completed. Backfill identity fields
+  // only, with the same restrictions as a normal authenticated insert.
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user || user.id !== id) throw new Error('Session changed');
+  const meta = user.user_metadata || {};
+  const accountType = meta.account_type === 'business' ? 'business' : 'private';
+  const created = await supabase.from('profiles').insert({
+    id, email: user.email,
+    full_name: meta.full_name || user.email?.split('@')[0] || null,
+    phone: meta.phone || null,
+    account_type: accountType,
+    pending_dealer: accountType === 'business',
+  }).select().single();
+  // Another tab or the signup trigger can win the insert race.
+  const row = created.error?.code === '23505' ? await read() : created;
+  if (row.error || !row.data) throw new Error('Profile unavailable');
+  return row.data;
+}
 
 export function useProfile(userId) {
-  const [profile, setProfile] = useState(null);
-  // Which user id the current `profile` value belongs to. `loading` is derived
-  // from it so a late-arriving session reports "loading" until that user's
-  // row has actually been read (role-based redirects depend on this).
-  const [loadedFor, setLoadedFor] = useState(undefined);
-
-  const fetchProfile = useCallback(async () => {
-    if (!userId) { setProfile(null); setLoadedFor(null); return; }
+  const [state, setState] = useState(null);
+  const revision = useRef(0);
+  const refetch = useCallback(async () => {
+    const request = ++revision.current;
+    setState(null);
+    if (!userId) return;
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
-
-      // Backfill: if the handle_new_user trigger silently failed at signup
-      // (RLS misconfig, schema drift), the auth.users row exists but the
-      // profile is missing. Insert it now from the auth-side metadata so
-      // the user isn't stuck. RLS allows this — the policy is auth.uid() = id.
-      // PGRST116 is PostgREST's "no rows returned" code from .single().
-      if (!data && (!error || error.code === 'PGRST116')) {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
-        if (authUser && authUser.id === userId) {
-          const meta = authUser.user_metadata || {};
-          const accountType = meta.account_type === 'business' ? 'business' : 'private';
-          const { data: inserted, error: insertErr } = await supabase
-            .from('profiles')
-            .insert({
-              id: authUser.id,
-              email: authUser.email,
-              full_name: meta.full_name || authUser.email?.split('@')[0] || null,
-              phone: meta.phone || null,
-              account_type: accountType,
-              pending_dealer: accountType === 'business',
-            })
-            .select()
-            .single();
-          if (insertErr) {
-            console.warn('[useProfile] Backfill insert failed:', insertErr.message);
-          }
-          setProfile(inserted || null);
-          return;
-        }
-      }
-      if (error && error.code !== 'PGRST116') {
-        console.warn('[useProfile] Failed to fetch profile:', error.message);
-        setProfile(null);
-      } else {
-        setProfile(data || null);
-      }
-    } catch (err) {
-      console.warn('[useProfile] Exception fetching profile:', err.message);
-      setProfile(null);
-    } finally {
-      setLoadedFor(userId);
+      const profile = await loadProfile(userId);
+      if (request === revision.current) setState({ userId, profile });
+    } catch {
+      if (request === revision.current) setState({ userId, error: true });
     }
   }, [userId]);
 
-  useEffect(() => { fetchProfile(); }, [fetchProfile]);
+  useEffect(() => {
+    refetch();
+    const request = revision.current;
+    return () => { if (revision.current === request) revision.current = request + 1; };
+  }, [refetch]);
 
-  const updateProfile = async (updates) => {
-    const { data, error } = await supabase
-      .from('profiles')
+  const updateProfile = useCallback(async (updates) => {
+    const request = revision.current;
+    const { data, error } = await supabase.from('profiles')
       .update({ ...updates, updated_at: new Date().toISOString() })
-      .eq('id', userId)
-      .select()
-      .single();
+      .eq('id', userId).select().single();
     if (error) throw error;
-    setProfile(data);
+    if (request === revision.current) setState({ userId, profile: data });
     return data;
-  };
+  }, [userId]);
 
-  const loading = userId ? loadedFor !== userId : loadedFor === undefined;
-  return { profile, loading, refetch: fetchProfile, updateProfile };
+  const current = userId && state?.userId === userId ? state : null;
+  return {
+    profile: current?.profile ?? null,
+    loading: !!userId && !current,
+    error: !!current?.error,
+    refetch, updateProfile,
+  };
 }

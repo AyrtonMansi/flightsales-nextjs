@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import RouteLoading from '@/components/RouteLoading';
 import DashboardRoute from '@/components/routes/DashboardRoute';
 
 export const metadata = {
@@ -8,5 +10,5 @@ export const metadata = {
 };
 
 export default function Page() {
-  return <DashboardRoute />;
+  return <Suspense fallback={<RouteLoading label="Loading your dashboard" />}><DashboardRoute /></Suspense>;
 }
