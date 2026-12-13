@@ -47,7 +47,7 @@ export function website() {
     publisher: { '@id': ORG_ID },
     potentialAction: {
       '@type': 'SearchAction',
-      target: { '@type': 'EntryPoint', urlTemplate: `${SITE_URL}/buy?q={search_term_string}` },
+      target: { '@type': 'EntryPoint', urlTemplate: `${SITE_URL}/buy?smart={search_term_string}` },
       'query-input': 'required name=search_term_string',
     },
   };
@@ -75,11 +75,48 @@ function sellerFor(listing) {
   if (listing.dealer?.name) {
     return { '@type': 'Organization', name: listing.dealer.name, url: absoluteUrl(dealerPath(listing.dealer)) };
   }
-  return { '@type': 'Person', name: 'Private seller' };
+  return undefined;
+}
+
+export function listingPage(listing) {
+  if (!['active', 'sold'].includes(listing?.status)) return null;
+  const url = absoluteUrl(listingPath(listing));
+  return {
+    '@type': 'ItemPage',
+    '@id': url,
+    url,
+    name: listing.title,
+    inLanguage: 'en-AU',
+    isPartOf: { '@id': SITE_ID },
+    mainEntity: { '@id': url + '#aircraft' },
+    datePublished: listing.published_at,
+    dateModified: listing.updated_at,
+  };
+}
+
+// Hours are a duration, not odometer mileage. Omit missing specifications
+// while retaining zero-hour engines and fractional values.
+function aircraftFacts(listing) {
+  const facts = [];
+  for (const [field, name, unitCode, unitText] of [
+    ['ttaf', 'Airframe total time (TTAF)', 'HUR', 'hours'],
+    ['eng_hours', 'Engine time since major overhaul (SMOH)', 'HUR', 'hours'],
+    ['eng_tbo', 'Engine time between overhauls (TBO)', 'HUR', 'hours'],
+    ['cruise_kts', 'Cruise speed', 'KNT', 'knots'],
+    ['range_nm', 'Range', 'NMI', 'nautical miles'],
+  ]) {
+    const value = listing[field];
+    if (value == null || value === '' || !Number.isFinite(Number(value))) continue;
+    facts.push({ '@type': 'PropertyValue', name, value: Number(value), unitCode, unitText });
+  }
+  if (listing.rego) facts.push({ '@type': 'PropertyValue', name: 'Registration', value: listing.rego });
+  if (listing.ifr) facts.push({ '@type': 'PropertyValue', name: 'IFR equipped', value: true });
+  if (listing.glass_cockpit) facts.push({ '@type': 'PropertyValue', name: 'Glass cockpit', value: true });
+  return facts;
 }
 
 export function vehicle(listing) {
-  if (!listing) return null;
+  if (!['active', 'sold'].includes(listing?.status)) return null;
   const url = absoluteUrl(listingPath(listing));
   const named = [listing.year, listing.manufacturer, listing.model].filter(Boolean).join(' ');
   const price = Number(listing.price);
@@ -87,22 +124,18 @@ export function vehicle(listing) {
     '@type': 'Vehicle',
     '@id': `${url}#aircraft`,
     name: listing.title,
-    description: listing.description || named,
+    mainEntityOfPage: { '@id': url },
+    description: listing.status === 'sold' ? named + ' — sold' : listing.description || named,
     url,
     image: Array.isArray(listing.images) ? listing.images.slice(0, 8) : undefined,
     brand: listing.manufacturer ? { '@type': 'Brand', name: listing.manufacturer } : undefined,
     model: listing.model,
     vehicleModelDate: listing.year ? String(listing.year) : undefined,
     productionDate: listing.year ? String(listing.year) : undefined,
-    bodyType: listing.category,
-    itemCondition: /new/i.test(listing.condition || '')
-      ? 'https://schema.org/NewCondition'
-      : 'https://schema.org/UsedCondition',
-    vehicleIdentificationNumber: listing.serial_number,
-    sku: listing.rego,
-    mileageFromOdometer: listing.ttaf
-      ? { '@type': 'QuantitativeValue', value: Number(listing.ttaf), unitCode: 'HUR' }
-      : undefined,
+    category: listing.category,
+    itemCondition: listing.condition === 'New' ? 'https://schema.org/NewCondition'
+      : listing.condition === 'Pre-Owned' ? 'https://schema.org/UsedCondition' : undefined,
+    additionalProperty: aircraftFacts(listing),
     offers: Number.isFinite(price) && price > 0
       ? {
           '@type': 'Offer',
@@ -110,7 +143,15 @@ export function vehicle(listing) {
           priceCurrency: 'AUD',
           price,
           availability: listing.status === 'sold' ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock',
-          areaServed: listing.state,
+          availableAtOrFrom: listing.city || listing.state || listing.country ? {
+            '@type': 'Place',
+            address: {
+              '@type': 'PostalAddress',
+              addressLocality: listing.city,
+              addressRegion: listing.state,
+              addressCountry: listing.country,
+            },
+          } : undefined,
           seller: sellerFor(listing),
         }
       : undefined,
@@ -132,6 +173,7 @@ export function listingCollection({ name, path, listings = [], total }) {
         '@type': 'ListItem',
         position: i + 1,
         url: absoluteUrl(listingPath(listing)),
+        item: { '@id': absoluteUrl(listingPath(listing)) + '#aircraft' },
         name: listing.title,
       })),
     },

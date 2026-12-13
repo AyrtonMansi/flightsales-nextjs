@@ -70,3 +70,29 @@ responses. Database tests exercise real local privileges and transitions.
 The two layers were tested separately. Real ABR, Supabase Auth, Supabase
 Storage, Turnstile, email delivery, scheduled execution and production
 configuration remain unverified. No paid access was introduced.
+
+## Search discovery after the approved launch
+
+The password gate keeps the site out of search. In public mode the site serves
+the same inventory HTML to people and crawlers. The sitemap links to individual
+active aircraft and stocked category, model and location pages. The optional
+`/llms.txt` directory gives tools simple links and explains the aviation terms.
+It returns 404 while gated. The directory contains no inventory snapshot.
+
+1. Confirm `NEXT_PUBLIC_SITE_URL` points to the production origin. Check
+   `/robots.txt` and `/sitemap.xml` on the public domain. Submit the sitemap
+   in Google Search Console and Bing Webmaster Tools.
+2. Confirm the CDN allows legitimate [OpenAI search requests](https://developers.openai.com/api/docs/bots)
+   and [Claude search requests](https://support.claude.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler)
+   to public pages. Keep all normal authentication checks. The specific
+   search and user-request rules inherit the same private path exclusions as
+   other crawlers. Model-training crawler preferences are unchanged.
+3. Inspect an active aircraft page without JavaScript. Check its canonical
+   URL, current price in AUD, availability, location and hours against the
+   seller listing. Check that a sold page carries noindex and is absent
+   from the next sitemap refresh. Try `/buy?smart=Cessna+182+in+QLD` and
+   compare it with the homepage search. Filter URLs are shareable and
+   intentionally excluded from indexing to avoid duplicate pages.
+4. After indexing, use web-enabled searches for currently stocked makes
+   and locations. Check cited links and freshness. Public access enables
+   discovery but does not guarantee indexing, ranking or citations.

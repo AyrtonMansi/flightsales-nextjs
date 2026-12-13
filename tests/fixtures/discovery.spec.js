@@ -123,3 +123,28 @@ test("robots.txt keeps private areas out and advertises the sitemap", async ({
   }
   expect(txt).toMatch(/Sitemap: .*\/sitemap\.xml/);
 });
+
+test('ChatGPT and Claude can follow public discovery links and read accurate specs without JS', async ({request}) => {
+  const robots = await (await request.get('/robots.txt')).text();
+  for (const bot of ['OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User']) {
+    const group = robots.split(/\n\s*\n/).find(value => value.includes('User-Agent: ' + bot));
+    expect(group).toContain('Allow: /');
+    expect(group).toContain('Disallow: /dashboard');
+    expect(group).toContain('Disallow: /api/');
+  }
+  const directory = await (await request.get('/llms.txt')).text();
+  expect(directory).toContain('/sitemap.xml');
+  expect(directory).toContain('/aircraft/type/jets');
+  for (const bot of ['OAI-SearchBot', 'Claude-SearchBot']) {
+    const response = await request.get('/listings/' + listingId, {headers:{'User-Agent':bot}});
+    const html = await response.text();
+    const data = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+    const plane = data['@graph'].find(node => node['@type'] === 'Vehicle');
+    const item = data['@graph'].find(node => node['@type'] === 'ItemPage');
+    expect(item.mainEntity['@id']).toBe(plane['@id']);
+    expect(plane.offers).toMatchObject({priceCurrency:'AUD', price:200000,
+      availability:'https://schema.org/InStock', availableAtOrFrom:{address:{addressRegion:'QLD', addressCountry:'AU'}}});
+    expect(plane.additionalProperty).toContainEqual(expect.objectContaining({name:'Airframe total time (TTAF)', value:0, unitCode:'HUR'}));
+    expect(html).toContain('0 hrs total time');
+  }
+});

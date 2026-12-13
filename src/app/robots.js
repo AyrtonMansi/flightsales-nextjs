@@ -13,13 +13,15 @@ export default function robots() {
   if (isSiteGated()) {
     return { rules: [{ userAgent: '*', disallow: '/' }], host: SITE_URL };
   }
+  // Specific crawler rules replace wildcard rules, so share one policy.
+  const publicPages = {
+    allow: '/',
+    disallow: ['/admin', '/auth/', '/dashboard', '/login', '/api/'],
+  };
   return {
     rules: [
-      {
-        userAgent: '*',
-        allow: '/',
-        disallow: ['/admin', '/auth/', '/dashboard', '/login', '/api/'],
-      },
+      { userAgent: '*', ...publicPages },
+      { userAgent: ['OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User'], ...publicPages },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
     host: SITE_URL,
