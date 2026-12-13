@@ -44,7 +44,8 @@ const SellPage = ({ user, setPage }) => {
     files.current.delete(url);
     URL.revokeObjectURL(url);
   };
-  const [croppingUrl, setCroppingUrl] = useState(null);
+  const [crop, setCrop] = useState(null);
+  const croppingUrl = crop?.url;
   const fileInputRef = useRef(null);
   // When the user opens the catalogue picker, hide the legacy free-text
   // make/model selects. They can still bail back via "enter manually".
@@ -663,7 +664,7 @@ const SellPage = ({ user, setPage }) => {
                                 type="button"
                                 className="fs-detail-cta fs-detail-cta-secondary"
                                 style={{ padding: '6px 12px', fontSize: 12, margin: 0 }}
-                                onClick={() => setCroppingUrl(uploadedImages[0])}
+                                onClick={() => setCrop({ url: uploadedImages[0], file: files.current.get(uploadedImages[0])?.file })}
                                 disabled={!uploadedImages[0] || uploadingImages || submitting}
                               >
                                 Crop hero
@@ -801,13 +802,13 @@ const SellPage = ({ user, setPage }) => {
       {croppingUrl && (
         <HeroCropper
           srcUrl={croppingUrl}
-          sourceFile={files.current.get(croppingUrl)?.file}
-          onClose={() => setCroppingUrl(null)}
+          sourceFile={crop.file}
+          onClose={() => setCrop(null)}
           onSave={async (croppedFile) => {
             const url = preparePreview(croppedFile);
             discardPreview(croppingUrl);
             setUploadedImages(prev => [url, ...prev.slice(1)]);
-            setCroppingUrl(null);
+            setCrop(null);
           }}
         />
       )}
