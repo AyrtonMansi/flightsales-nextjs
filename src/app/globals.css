@@ -3643,8 +3643,8 @@ html, body { overflow-x: hidden; max-width: 100%; }
   line-height: 1.5;
 }
 
-/* The coastal photo follows search on phones. Keep both wingtips in the frame. */
-.fs-hero-v3-right { display: grid; place-items: center; align-self: center; }
+/* Match the right edge of the navigation and category grid on desktop. */
+.fs-hero-v3-right { display: grid; place-items: center end; align-self: center; }
 .fs-hero-photo {
   display: block;
   width: min(100%, 540px);
@@ -3654,7 +3654,7 @@ html, body { overflow-x: hidden; max-width: 100%; }
   border-radius: 26px;
 }
 @media (max-width: 960px) {
-  .fs-hero-v3-right { margin-top: 8px; }
+  .fs-hero-v3-right { margin-top: 8px; justify-items: center; }
   .fs-hero-photo {
     max-width: 500px;
     aspect-ratio: 1.84;
