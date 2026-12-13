@@ -15,7 +15,6 @@ import EmptyState from '../EmptyState';
 import FilterColumn from '../filters/FilterColumn';
 import ActiveFilterChips from '../filters/ActiveFilterChips';
 import { track } from '../../lib/analytics';
-import { useDebouncedValue } from '../../lib/useDebouncedValue';
 import {
   initialFilters, filterReducer, toQueryFilters, countActiveTotal,
   filtersToSearchParams, searchParamsToFilters,
@@ -45,7 +44,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   const { user, savedIds, onSave, openListing } = useApp();
   const initialParams = useMemo(() => new URLSearchParams(initialQuery), [initialQuery]);
 
-  const [state, dispatch] = useReducer(
+  const [committed, commit] = useReducer(
     filterReducer,
     undefined,
     () => searchParamsToFilters(initialParams, initialFilters),
@@ -54,7 +53,27 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   const [sideOpen, setSideOpen] = useState(false);
   const [quickLook, setQuickLook] = useState(null);
   const [enquireFor, setEnquireFor] = useState(null);
-  const aiQuery = state.search;
+  // Reparse each edit against the filters that preceded this draft. A
+  // half-typed make or price must never become a sticky filter.
+  const [draft, setDraft] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const state = preview ?? committed;
+  const aiQuery = draft ?? state.search;
+  useEffect(() => {
+    if (draft === null) return;
+    const timer = setTimeout(() => {
+      setPreview(searchSeed(parseAiQuery(draft), committed));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [draft, committed]);
+  const dispatch = (action) => {
+    if (draft !== null) {
+      commit({ type: 'HYDRATE', payload: searchSeed(parseAiQuery(draft), committed) });
+      setDraft(null);
+      setPreview(null);
+    }
+    commit(action);
+  };
   const rotatingPlaceholder = useRotatingPlaceholder(AI_SEARCH_EXAMPLES);
   const resultsRef = useRef(null);
 
@@ -86,21 +105,18 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
     setResultPage(1);
   }, [filterSignature]);
 
-  const debouncedSearch = useDebouncedValue(state.search, 300);
   const queryFilters = useMemo(
-    () => ({
-      ...toQueryFilters(state),
-      search: debouncedSearch || undefined,
-      page: resultPage, pageSize: PAGE_SIZE,
-    }),
-    [state, debouncedSearch, resultPage],
+    () => ({ ...toQueryFilters(state), page: resultPage, pageSize: PAGE_SIZE }),
+    [state, resultPage],
   );
   const [serverResult] = useState(() => (initialData ? { key: searchKey(queryFilters), ...initialData } : null));
   const { aircraft, loading, total, error, refetch } = useAircraft(queryFilters, serverResult);
 
   const handleAiSearch = (query) => {
     if (!query.trim()) return;
-    dispatch({ type: 'HYDRATE', payload: searchSeed(parseAiQuery(query), state) });
+    commit({ type: 'HYDRATE', payload: searchSeed(parseAiQuery(query), committed) });
+    setDraft(null);
+    setPreview(null);
     track('search_submit', { source: 'buy_ai', len: query.trim().length });
   };
 
@@ -166,22 +182,28 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
 
             <div className="fs-buy-main-search">
               <div className="fs-buy-search-input-wrap">
-                <span className="fs-buy-search-icon" aria-hidden="true">
+                <button type="button" className="fs-buy-search-icon" aria-label="Run smart search"
+                  title="Run smart search" onClick={() => handleAiSearch(aiQuery)}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M15 4V2" /><path d="M15 16v-2" /><path d="M8 9h2" /><path d="M20 9h2" /><path d="M17.8 11.8 19 13" /><path d="M15 9h.01" /><path d="M17.8 6.2 19 5" /><path d="M3 21l9-9" /><path d="M12.2 6.2 11 5" />
                   </svg>
-                </span>
+                </button>
                 <input
                   className="fs-search-inline-input"
                   placeholder={rotatingPlaceholder || 'Search make, model or aircraft'}
-                  value={state.search}
-                  onChange={e => dispatch({ type: 'SET', field: 'search', value: e.target.value })}
-                  onKeyDown={e => { if (e.key === 'Enter' && e.target.value) handleAiSearch(e.target.value); }}
+                  value={aiQuery}
+                  maxLength={240}
+                  onChange={e => setDraft(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleAiSearch(e.target.value); }}
                   aria-label="Search aircraft"
                   enterKeyHint="search"
                 />
-                {state.search ? (
-                  <button type="button" onClick={() => { dispatch({ type: 'SET', field: 'search', value: '' }); }} className="fs-buy-search-clear" aria-label="Clear search">
+                {aiQuery ? (
+                  <button type="button" onClick={() => {
+                    setDraft(null);
+                    setPreview(null);
+                    commit({ type: 'SET', field: 'search', value: '' });
+                  }} className="fs-buy-search-clear" aria-label="Clear search">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                   </button>
                 ) : <span className="fs-buy-search-hint">↵ Search</span>}

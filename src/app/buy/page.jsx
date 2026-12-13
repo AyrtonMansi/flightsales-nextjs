@@ -1,4 +1,8 @@
 import './compact.css';
+import { redirect } from 'next/navigation';
+import { searchParamsToFilters, filtersToSearchParams } from '@/lib/filterReducer';
+import { parseAiQuery } from '@/lib/parseAiQuery';
+import { searchSeed } from '@/lib/searchSeed';
 import BuyPage from '@/components/pages/BuyPage';
 import JsonLd from '@/components/JsonLd';
 import { loadSearch, toQueryString, pageFromQuery } from '@/lib/server/search';
@@ -30,6 +34,15 @@ export async function generateMetadata({ searchParams }) {
 
 export default async function Page({ searchParams }) {
   const queryString = toQueryString(await searchParams);
+  // A shareable natural-language entry point for external search tools.
+  // Keep q= literal so editing a chip never reintroduces a removed filter.
+  const params = new URLSearchParams(queryString);
+  const smart = params.get('smart');
+  if (smart) {
+    const state = searchSeed(parseAiQuery(smart.slice(0, 240)), searchParamsToFilters(params));
+    const qs = filtersToSearchParams(state).toString();
+    redirect(qs ? '/buy?' + qs : '/buy');
+  }
   const { initialData, catalogueTotal, page } = await loadSearch(queryString);
   const crumbs = [{ href: '/', label: 'Home' }, { label: 'Aircraft for sale' }];
   return (

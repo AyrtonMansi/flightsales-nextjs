@@ -241,6 +241,8 @@ function HomeContent({ data, loading = false }) {
     const parsed = parseAiQuery(trimmed);
     const controls = manualFilters();
     const filters = { ...parsed, ...Object.fromEntries(Object.entries(controls).filter(([, v]) => v)) };
+    if (controls.state) delete filters.country;
+    if (controls.country && controls.country !== 'AU') delete filters.state;
     if (controls.priceFrom) filters.minPrice = controls.priceFrom;
     if (controls.priceTo) filters.maxPrice = controls.priceTo;
     saveRecentSearch({ label: trimmed, filters });

@@ -32,3 +32,26 @@ test('family discovery accepts attached variant letters without merging unrelate
   expect(familyForModel('cessna','172S Skyhawk')?.slug).toBe('172');
   expect(familyForModel('cessna','1720')).toBeNull();
 });
+
+test('smart search separates price, year, hours and location from the aircraft name', () => {
+  for (const [text, expected] of [
+    ['Find a 2005 Cessna 182 with IFR in Brisbane, QLD for under $300,000 AUD', {query:'182', yearFrom:'2005', state:'QLD', maxPrice:'300000', ifrOnly:true}],
+    ['Twin engine turboprops in VIC', {query:'', cat:'Turboprop', state:'VIC', engineCounts:['2']}],
+    ['Show me a Cessna 182 in Brisbane under $300k', {query:'182', make:'Cessna', state:'QLD', maxPrice:'300000'}],
+    ['a Cirrus SR22 with less than 1,000 hours', {query:'SR22', maxHours:'1000', maxPrice:''}],
+    ['2018 Cessna 172S in QLD', {query:'172S', yearFrom:'2018', yearTo:'2018'}],
+    ['C182 between 2005 and 2010', {query:'182', yearFrom:'2005', yearTo:'2010', minPrice:''}],
+    ['Piper PA28 under AUD 300,000', {query:'PA-28', maxPrice:'300000'}],
+    ['Robinson R44 helicopters', {query:'R44', cat:'Helicopter'}],
+    ['a light sport aircraft for sale in New Zealand', {query:'', cat:'LSA', country:'NZ', cond:''}],
+    ['Pilatus PC12 under 500 engine hours and under $2 million', {query:'PC-12', smohMax:'500', maxHours:'', maxPrice:'2000000'}],
+    ['IFR Cessna in Western Australia', {query:'', state:'WA', ifrOnly:true}],
+  ]) expect(parseAiQuery(text), text).toMatchObject(expected);
+});
+
+test('generic jets cover all three jet classes and explicit models retain zero-hour limits', () => {
+  expect(searchSeed(parseAiQuery('Jets under $2 million in Australia'))).toMatchObject({
+    search:'', countries:['AU'], maxPrice:'2000000', categories:['Light Jet','Midsize Jet','Heavy Jet'],
+  });
+  expect(searchSeed(parseAiQuery('SR22 SMOH under 0'))).toMatchObject({search:'SR22', smohMax:'0'});
+});

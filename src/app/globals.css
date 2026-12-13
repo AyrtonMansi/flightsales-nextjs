@@ -1693,10 +1693,13 @@ html, body { overflow-x: hidden; max-width: 100%; }
   display: flex; align-items: center;
 }
 .fs-buy-search-icon {
-  position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
-  color: var(--fs-ink-3); pointer-events: none; display: flex;
-  transition: color 0.15s ease;
+  position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+  color: var(--fs-ink-3); transition: color 0.15s ease;
 }
+.fs-buy-search-icon:focus-visible { outline: 2px solid var(--fs-accent); }
+.fs-buy-search-icon:hover,
 .fs-buy-search-input-wrap:focus-within .fs-buy-search-icon { color: var(--fs-accent); }
 .fs-buy-search-hint {
   position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
@@ -3094,7 +3097,7 @@ html, body { overflow-x: hidden; max-width: 100%; }
   min-width: 0;
   border: 0;
   background: transparent;
-  font: 500 15px/1.2 inherit;
+  font-family: inherit; font-size: 16px; font-weight: 500; line-height: 1.2;
   color: var(--fs-ink, #0a0a0a);
   outline: none;
 }
