@@ -74,9 +74,15 @@ first. Each is idempotent and safe to re-run.
 | `2026_08_20_enquiry_status_pipeline.sql` | Enquiry statuses widened to the values the dashboards use |
 | `2026_08_20_views_and_casa_cache.sql` | Atomic view counter; register cache no longer writable by users |
 | `2026_12_09_security_hardening.sql` | Policy sets reset on profiles, aircraft, enquiries and news; insert guards; seller status transitions; `seller_abn_verified`; user-enumeration function removed |
+| `2026_12_13_01_marketplace.sql` | Fractional hours, incomplete uploads and atomic moderation |
+| `2026_12_13_02_trust.sql` | MFA, partner access, dealer approval and report review |
+| `2026_12_13_03_operations.sql` | Paginated administrative views and counts |
+| `2026_12_13_04_search.sql` | Engine life, search indexes and per-filter totals |
+| `2026_12_13_05_delivery.sql` | Renewal, expiry queue and onboarding |
+| `2026_12_13_06_seller_totals.sql` | Per-account inventory and message totals |
 
 There is no migration ledger in the database. If you are unsure whether a
-file has been applied, re-run it. After `2026_12_09`, run the read-only checks
+file has been applied, re-run it. After the last migration, run the read-only checks
 in [SECURITY.md](SECURITY.md#checking-the-live-database).
 
 When you change the schema: write a new dated migration, make the same change
@@ -84,6 +90,21 @@ in `schema.sql`, add or adjust a case in `supabase/tests/security.test.sql`,
 and run `npm run test:db`.
 
 ## Deploying
+
+Keep the site gated through the rollout. Enable Supabase TOTP and check the
+existing admin factors. Use the approved quality-gate and production deploy
+sequence before applying any SQL. After the code is live, apply the dated
+migrations oldest first as postgres. Use a low-traffic window because
+converting aircraft hours and adding a generated column can lock the table.
+The administrative views, dealer reviews, renewals and scheduled jobs need
+the new schema. Finish the migration window before the next scheduled run.
+Never apply `schema.sql` to an existing project.
+
+After migration, run the six checks in SECURITY.md and check the recognised
+admins. Confirm approval before any production SQL, credential rotation or
+environment change. Redeploy once after credential changes. Verify TOTP
+sign-in, search, photos, dealer approval, enquiries, reports and the expiry
+job before removing the gate. Keep free access enabled.
 
 The Vercel project builds on every push to `main`. The build itself needs
 no secrets: pages that read from Supabase render on request or on their
