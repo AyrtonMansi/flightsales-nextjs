@@ -65,11 +65,22 @@ Run `node scripts/benchmark-local.mjs`. Never seed a shared database.
 
 ## Scope of the evidence
 
-Local browser fixtures simulate authentication, storage, enquiry and report
-responses. Database tests exercise real local privileges and transitions.
-The two layers were tested separately. Real ABR, Supabase Auth, Supabase
-Storage, Turnstile, email delivery, scheduled execution and production
-configuration remain unverified. No paid access was introduced.
+The marketplace fixtures simulate authentication, storage, enquiry and
+report responses. Database tests exercise real local privileges and transitions.
+
+A separate local account check used Supabase Auth v2.199.0, PostgREST,
+PostgreSQL 17 and a local mailbox with synthetic users. It covered private
+and business registration, confirmation, password recovery, profile edits,
+suspension, seller and dealer navigation, admin TOTP enrolment and sign-in.
+ABN status and admin privileges were seeded locally. Developer demos are
+only available in development. The local production preview is read-only.
+
+After the account changes, 15 focused auth, routing and dashboard tests,
+five account fixtures and one simulated ABN handler test passed. These runs
+overlap the earlier suite. Before opening signup, test hosted confirmation
+and recovery links, Google OAuth if enabled, live ABR and mail delivery.
+Hosted Storage, Turnstile, scheduled execution and production configuration
+remain unverified. No paid access was introduced.
 
 ## Search discovery after the approved launch
 

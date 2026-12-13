@@ -1,8 +1,8 @@
 // POST /api/abn-verify
 // Hits the Australian Business Register (ABR) public JSON endpoint to
 // verify a dealer's ABN, then caches the result on profiles. Auto-flips
-// profiles.abn_verified_at when ABR confirms an Active ABN — no admin
-// review needed for the basic verification badge.
+// profiles.abn_verified_at when ABR confirms an Active ABN. The public
+// verified dealer badge requires separate admin approval.
 //
 // Auth: any signed-in user can verify their OWN ABN. Verification only
 // stamps that user's own profiles row; service-role bypass is used for
@@ -110,17 +110,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'invalid_abn' }, { status: 400 });
   }
 
+  const { data: existingProfile, error: profileError } = await auth.adminC
+    .from('profiles')
+    .select('account_type, role, is_dealer, suspended_at')
+    .eq('id', auth.user.id)
+    .maybeSingle();
+  if (profileError || !existingProfile) {
+    return NextResponse.json({ ok: false, error: 'profile_unavailable' }, { status: 503 });
+  }
+  if (existingProfile.suspended_at) {
+    return NextResponse.json({ ok: false, error: 'account_suspended' }, { status: 403 });
+  }
+
   // An ABN identifies one business; it backs one dealer account. Without
   // this, anyone could look up a well-known dealer's (public) ABN and claim
   // its verified badge. A second account for the same business is an admin
   // decision (/api/admin/users).
-  const { data: claimed } = await auth.adminC
+  const { data: claimed, error: claimError } = await auth.adminC
     .from('profiles')
     .select('id')
     .eq('abn', abn)
     .not('abn_verified_at', 'is', null)
     .neq('id', auth.user.id)
     .limit(1);
+  if (claimError) {
+    return NextResponse.json({ ok: false, error: 'profile_unavailable' }, { status: 503 });
+  }
   if (claimed && claimed.length > 0) {
     return NextResponse.json({
       ok: false,
@@ -170,15 +185,9 @@ export async function POST(req: NextRequest) {
   // The role flip ONLY applies when account_type='business' — private
   // sellers stay private even if they verify an ABN (e.g. a sole trader
   // who isn't running a dealership).
-  const { data: existingProfile } = await auth.adminC
-    .from('profiles')
-    .select('account_type, role, is_dealer')
-    .eq('id', auth.user.id)
-    .maybeSingle();
-
-  const isBusinessAccount = existingProfile?.account_type === 'business';
+  const isBusinessAccount = existingProfile.account_type === 'business';
   const shouldPromoteToDealer = isBusinessAccount && isActive;
-  const shouldRevertToPrivate = isBusinessAccount && !isActive && existingProfile?.is_dealer;
+  const shouldRevertToPrivate = isBusinessAccount && !isActive && existingProfile.is_dealer;
 
   const patch: Record<string, unknown> = {
     abn,
@@ -194,19 +203,28 @@ export async function POST(req: NextRequest) {
   if (shouldPromoteToDealer) {
     patch.is_dealer = true;
     // Only flip role if it isn't already admin — admins keep their role.
-    if (existingProfile?.role !== 'admin') patch.role = 'dealer';
+    if (existingProfile.role !== 'admin') patch.role = 'dealer';
   } else if (shouldRevertToPrivate) {
     patch.is_dealer = false;
-    if (existingProfile?.role === 'dealer') patch.role = 'private';
+    if (existingProfile.role === 'dealer') patch.role = 'private';
   }
 
-  const { error: upErr } = await auth.adminC
+  // The account may have changed during the registry request. Require the
+  // original role and an active profile, and confirm a row was persisted.
+  const { data: updated, error: upErr } = await auth.adminC
     .from('profiles')
     .update(patch)
-    .eq('id', auth.user.id);
+    .eq('id', auth.user.id)
+    .eq('role', existingProfile.role)
+    .eq('account_type', existingProfile.account_type)
+    .is('suspended_at', null)
+    .select('id')
+    .maybeSingle();
 
-  if (upErr) {
-    console.error('[abn-verify] persist failed', upErr.message);
+  if (upErr?.code === '23505') {
+    return NextResponse.json({ ok: false, error: 'abn_already_claimed' }, { status: 409 });
+  }
+  if (upErr || !updated) {
     return NextResponse.json({ ok: false, error: 'persist_failed' }, { status: 500 });
   }
 
