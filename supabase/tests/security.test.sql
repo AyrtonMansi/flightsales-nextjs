@@ -368,11 +368,32 @@ SELECT t.expect_count('no inventory desk without MFA',0,'SELECT FROM fs_ops_list
 SELECT t.expect_count('password alone cannot see audit records',0,'SELECT FROM admin_audit');
 SELECT t.expect_count('password alone cannot see other profiles',0,'SELECT FROM profiles WHERE id<>auth.uid()');
 SELECT t.as('service');
+SELECT t.expect('active listing nearing expiry','ok',$$UPDATE aircraft SET status='active',expires_at=now()+interval '2 days' WHERE user_id=t.id('alice')$$);
+SELECT t.expect('renewal requires ownership','error',$$SELECT fs_renew_listing(t.id('bob'),'c0000000-0000-0000-0000-000000000001')$$);
+SELECT t.expect('renew in final week','ok',$$SELECT fs_renew_listing(t.id('alice'),'c0000000-0000-0000-0000-000000000001')$$);
+SELECT t.expect('cannot stack renewals','error',$$SELECT fs_renew_listing(t.id('alice'),'c0000000-0000-0000-0000-000000000001')$$);
+SELECT t.expect_count('expiry skips renewed inventory',1,$$SELECT WHERE fs_expire_batch(now())=0$$);
+SELECT t.expect('stage expiry','ok',$$UPDATE aircraft SET expires_at=now()-interval '1 day' WHERE user_id=t.id('alice')$$);
+SELECT t.expect_count('archive once',1,$$SELECT WHERE fs_expire_batch(now())=1$$);
+SELECT t.expect_count('expiry retry idempotent',1,$$SELECT WHERE fs_expire_batch(now())=0$$);
+SELECT t.expect_count('pending expiry delivery persists',1,'SELECT FROM expiry_notices');
+SELECT t.expect('accept listing report','ok',$$INSERT INTO listing_reports(aircraft_id,reason) VALUES ('c0000000-0000-0000-0000-000000000001','Synthetic report')$$);
+SELECT t.expect('resolve report','ok',$$SELECT fs_review_report(t.id('admin'),(SELECT id FROM listing_reports WHERE reason='Synthetic report'),'dismissed')$$);
+SELECT t.expect_count('report audit persisted',1,$$SELECT FROM admin_audit WHERE action='report.dismissed'$$);
+SELECT t.as('bob');
+SELECT t.expect_count('no expiry queue in the browser',-1,'SELECT FROM expiry_notices');
+SELECT t.as('service');
 SELECT t.expect('business enters review','ok',$$UPDATE profiles SET abn='00000000001',abn_business_name='Synthetic Aviation',abn_verified_at=now() WHERE id=t.id('biz')$$);
 SELECT t.expect_count('ABN does not confer public approval',1,$$SELECT FROM profiles WHERE id=t.id('biz') AND dealer_id IS NULL$$);
 SELECT t.expect('unverified business cannot be approved','error',$$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('bob')),true,NULL)$$);
 SELECT t.expect('admin approves verified business','ok',$$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('biz')),true,NULL)$$);
 SELECT t.expect_count('approved dealer is linked',1,$$SELECT FROM profiles p JOIN dealers d ON p.dealer_id=d.id WHERE p.id=t.id('biz') AND d.verified AND d.rating IS NULL$$);
+SELECT t.as('biz');
+SELECT t.expect('approved business submits fractional inventory','ok',
+  $$INSERT INTO aircraft(user_id,title,price,manufacturer,model,year,category,condition,state,city,ttaf,eng_hours)
+    VALUES(auth.uid(),'Dealer aircraft',300000,'Cessna','182',2010,'Single Engine Piston','Pre-Owned','QLD','Brisbane',1120.5,0)$$);
+SELECT t.expect_count('single listing has approved dealership',1,$$SELECT FROM aircraft a JOIN profiles p ON p.id=a.user_id WHERE a.dealer_id=p.dealer_id AND a.status='pending'$$);
+SELECT t.as('service');
 SELECT t.expect('new ABN cannot inherit badge','ok',$$UPDATE profiles SET abn='00000000002' WHERE id=t.id('biz')$$);
 SELECT t.expect_count('changed business requires review',1,$$SELECT FROM profiles WHERE id=t.id('biz') AND dealer_id IS NULL$$);
 

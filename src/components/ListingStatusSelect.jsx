@@ -19,6 +19,8 @@ export default function ListingStatusSelect({ listing, onChange }) {
       onChange={e => { if (e.target.value !== status) onChange(listing.id, e.target.value); }}
     >
       <option value={status}>{LISTING_STATUS_LABEL[status] || status}</option>
+      {status==='active' && !expired && Date.parse(listing.expires_at)<=Date.now()+7*86400000 &&
+        <option value="renew">Renew for 60 days</option>}
       {actions.map(action => <option key={action.to} value={action.to}>{action.label}</option>)}
     </select>
   );

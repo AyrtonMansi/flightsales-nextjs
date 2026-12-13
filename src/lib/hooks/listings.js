@@ -1,3 +1,4 @@
+import {authedPostJson} from '../authedFetch';
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabase';
 
@@ -37,6 +38,12 @@ export function useMyListings(userId) {
   };
 
   const updateListingStatus = async (id, status) => {
+    if(status==='renew'){
+      const {json}=await authedPostJson('/api/listings/renew',{id});
+      if(!json?.ok) throw new Error('Renewal unavailable. Refresh your inventory and try again.');
+      fetchListings();
+      return json.listing;
+    }
     const { data, error } = await supabase
       .from('aircraft')
       .update({ status })
