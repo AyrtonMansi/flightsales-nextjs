@@ -17,10 +17,10 @@
 
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
-import { getBearerUser } from './serverAuth';
+import { bearerToken, getBearerUser } from './serverAuth';
 
 export interface AdminAuthContext {
-  user: User | null;       // null when authorised via internal-token
+  user: User;
   adminC: SupabaseClient;
 }
 
@@ -43,6 +43,12 @@ export async function requireAdmin(req: NextRequest): Promise<AdminAuthContext |
   // Verified user access token + profile.role check.
   const user = await getBearerUser(req);
   if (!user) return null;
+  // getBearerUser has already verified this exact token with Supabase Auth.
+  // The assurance level belongs to this session, not to the user's profile.
+  try {
+    const payload = bearerToken(req)?.split('.')[1];
+    if (!payload || JSON.parse(Buffer.from(payload, 'base64url').toString()).aal !== 'aal2') return null;
+  } catch { return null; }
 
   const { data: profile } = await adminC
     .from('profiles')

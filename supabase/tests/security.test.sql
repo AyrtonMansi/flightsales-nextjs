@@ -36,7 +36,7 @@ BEGIN
     SET ROLE authenticated;
   ELSE
     PERFORM set_config('request.jwt.claims',
-      json_build_object('role', 'authenticated', 'sub', t.id(who))::text, false);
+      json_build_object('role', 'authenticated', 'sub', t.id(who), 'aal', CASE WHEN who='admin' THEN 'aal2' ELSE 'aal1' END)::text, false);
     SET ROLE authenticated;
   END IF;
 END $$;
@@ -349,6 +349,25 @@ SELECT t.expect_count('the user-enumeration RPC is gone', 0,
 SELECT t.as('anon');
 SELECT t.expect_count('visitors cannot read the partner table (secrets live there)', -1, 'SELECT 1 FROM public.affiliates');
 SELECT t.expect_count('visitors can read the public partner view', 0, 'SELECT 1 FROM public.affiliates_public');
+
+SELECT t.as('admin');
+SELECT t.expect_count('admin with MFA cannot read partner configuration',0,'SELECT FROM affiliates');
+SELECT t.expect_count('operational totals reflect profiles',1,$$SELECT WHERE (fs_admin_counts()->>'users')::int=(SELECT count(*) FROM profiles)$$);
+SELECT t.expect_count('operational queue is visible at AAL2',1,'SELECT FROM fs_ops_listings LIMIT 1');
+SELECT t.expect_count('verified admin can review actions',1,$$SELECT FROM admin_audit WHERE action='listing.reject'$$);
+SELECT set_config('request.jwt.claims',json_build_object('role','authenticated','sub',t.id('admin'),'aal','aal1')::text,false);
+SELECT t.expect_count('no overview without MFA',1,'SELECT WHERE fs_admin_counts() IS NULL');
+SELECT t.expect_count('no inventory desk without MFA',0,'SELECT FROM fs_ops_listings');
+SELECT t.expect_count('password alone cannot see audit records',0,'SELECT FROM admin_audit');
+SELECT t.expect_count('password alone cannot see other profiles',0,'SELECT FROM profiles WHERE id<>auth.uid()');
+SELECT t.as('service');
+SELECT t.expect('business enters review','ok',$$UPDATE profiles SET abn='00000000001',abn_business_name='Synthetic Aviation',abn_verified_at=now() WHERE id=t.id('biz')$$);
+SELECT t.expect_count('ABN does not confer public approval',1,$$SELECT FROM profiles WHERE id=t.id('biz') AND dealer_id IS NULL$$);
+SELECT t.expect('unverified business cannot be approved','error',$$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('bob')),true,NULL)$$);
+SELECT t.expect('admin approves verified business','ok',$$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('biz')),true,NULL)$$);
+SELECT t.expect_count('approved dealer is linked',1,$$SELECT FROM profiles p JOIN dealers d ON p.dealer_id=d.id WHERE p.id=t.id('biz') AND d.verified AND d.rating IS NULL$$);
+SELECT t.expect('new ABN cannot inherit badge','ok',$$UPDATE profiles SET abn='00000000002' WHERE id=t.id('biz')$$);
+SELECT t.expect_count('changed business requires review',1,$$SELECT FROM profiles WHERE id=t.id('biz') AND dealer_id IS NULL$$);
 
 -- ------------------------------------------------------------ auth service
 RESET ROLE;

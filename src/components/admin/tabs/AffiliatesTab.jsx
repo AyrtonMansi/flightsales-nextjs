@@ -273,9 +273,9 @@ function PartnerEditor({ partner, onClose, onSave, onDelete }) {
     display_priority:      partner?.display_priority      ?? 100,
     lead_capture_method:   partner?.lead_capture_method   || 'email',
     lead_email:            partner?.lead_email            || '',
-    lead_webhook_url:      partner?.lead_webhook_url      || '',
-    api_endpoint_url:      partner?.api_endpoint_url      || '',
-    api_credential_secret: partner?.api_credential_secret || '',
+    lead_webhook_url:      '',
+    api_endpoint_url:      '',
+    api_credential_secret: '',
     commission_pct:        partner?.commission_pct        || '',
     contract_url:          partner?.contract_url          || '',
     contact_name:          partner?.contact_name          || '',
@@ -402,15 +402,15 @@ function PartnerEditor({ partner, onClose, onSave, onDelete }) {
             )}
             {f.lead_capture_method === 'webhook' && (
               <Field label="Webhook URL *">
-                <input className="fs-form-input" value={f.lead_webhook_url} onChange={(e) => set('lead_webhook_url', e.target.value)} placeholder="https://partner.com/api/leads" />
+                <input className="fs-form-input" value={f.lead_webhook_url} onChange={(e) => set('lead_webhook_url', e.target.value)} placeholder="Leave empty to keep existing webhook" />
               </Field>
             )}
             {f.lead_capture_method === 'api' && (
               <>
-                <Field label="API endpoint *">
+                <p>Leave both fields blank to keep existing settings.</p><Field label="New API endpoint">
                   <input className="fs-form-input" value={f.api_endpoint_url} onChange={(e) => set('api_endpoint_url', e.target.value)} placeholder="https://partner.com/api/v1/leads" />
                 </Field>
-                <Field label="API credential (Bearer token, encrypted at rest)">
+                <Field label="New API credential">
                   <input className="fs-form-input" type="password" value={f.api_credential_secret} onChange={(e) => set('api_credential_secret', e.target.value)} />
                 </Field>
               </>

@@ -1,4 +1,5 @@
 'use client';
+import AdminTwoFactorPrompt from '../admin/AdminTwoFactorPrompt';
 import dynamic from 'next/dynamic';
 import { useApp } from '../AppProvider';
 import RouteLoading from '../RouteLoading';
@@ -10,5 +11,7 @@ const AdminPage = dynamic(() => import('../pages/AdminPage'), { loading: () => <
 export default function AdminRoute() {
   const { effectiveUser, sessionReady, navigate, signOut } = useApp();
   if (!sessionReady || effectiveUser?.role !== 'admin') return <RouteLoading label="Loading operations" />;
-  return <AdminPage user={effectiveUser} setPage={navigate} signOut={signOut} />;
+  const page = <AdminPage user={effectiveUser} setPage={navigate} signOut={signOut} />;
+  if (process.env.NODE_ENV !== 'production' && effectiveUser.id === 'demo-admin') return page;
+  return <AdminTwoFactorPrompt key={effectiveUser.id} signOut={signOut}>{page}</AdminTwoFactorPrompt>;
 }

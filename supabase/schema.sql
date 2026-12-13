@@ -1845,3 +1845,165 @@ END $$;
 REVOKE ALL ON FUNCTION public.fs_moderate_listing(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.fs_moderate_listing(uuid,uuid,text,text) TO service_role;
 COMMIT;
+
+-- 2026_12_13_02_trust.sql
+BEGIN;
+CREATE OR REPLACE FUNCTION public.fs_is_admin() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT coalesce((SELECT auth.jwt()->>'aal')='aal2',false) AND EXISTS
+    (SELECT FROM public.profiles WHERE id=(SELECT auth.uid()) AND role='admin' AND suspended_at IS NULL);
+$$;
+DROP POLICY IF EXISTS "Admins manage affiliates" ON public.affiliates;
+DROP POLICY IF EXISTS "Admins update dealer apps" ON public.dealer_applications;
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.affiliates TO service_role;
+DROP POLICY IF EXISTS "Users see own dealer app" ON public.dealer_applications;
+CREATE POLICY "Users see own dealer app" ON public.dealer_applications FOR SELECT TO authenticated
+  USING (user_id=(SELECT auth.uid()) OR (SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Users see own affiliate leads" ON public.affiliate_leads;
+CREATE POLICY "Users see own affiliate leads" ON public.affiliate_leads FOR SELECT TO authenticated
+  USING (user_id=(SELECT auth.uid()) OR (SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Admins see audit log" ON public.admin_audit;
+CREATE POLICY "Admins see audit log" ON public.admin_audit FOR SELECT TO authenticated
+  USING ((SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Admins see email log" ON public.email_log;
+CREATE POLICY "Admins see email log" ON public.email_log FOR SELECT TO authenticated
+  USING ((SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Admins see listing reports" ON public.listing_reports;
+CREATE POLICY "Admins see listing reports" ON public.listing_reports FOR SELECT TO authenticated
+  USING ((SELECT public.fs_is_admin()));
+
+-- A business can use its tools on a successful ABN check. Only approval
+-- links a dealer directory entry and confers a public badge.
+CREATE OR REPLACE FUNCTION public.fs_queue_dealer() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+  IF NOT public.fs_is_privileged() OR NEW.account_type IS DISTINCT FROM 'business' THEN RETURN NEW; END IF;
+  IF OLD.abn IS DISTINCT FROM NEW.abn OR NEW.abn_verified_at IS NULL THEN
+    IF OLD.dealer_id IS NOT NULL THEN
+      NEW.dealer_id := NULL;
+      UPDATE public.aircraft SET dealer_id=NULL WHERE user_id=NEW.id;
+      UPDATE public.dealers SET verified=false WHERE id=OLD.dealer_id AND NOT EXISTS
+        (SELECT FROM public.profiles WHERE dealer_id=OLD.dealer_id AND id<>NEW.id);
+    END IF;
+    UPDATE public.dealer_applications SET status='rejected', rejection_reason='Business verification changed', reviewed_at=now()
+      WHERE user_id=NEW.id AND status='pending';
+  END IF;
+  IF NEW.abn_verified_at IS NOT NULL AND NEW.abn IS NOT NULL AND NEW.dealer_id IS NULL AND NOT EXISTS
+    (SELECT FROM public.dealer_applications WHERE user_id=NEW.id AND abn=NEW.abn AND status='pending') THEN
+    INSERT INTO public.dealer_applications(user_id,business_name,abn,location)
+    VALUES(NEW.id,coalesce(NEW.abn_business_name,NEW.full_name,'Business'),NEW.abn,coalesce(NEW.abn_state,NEW.location,'Australia'));
+    NEW.pending_dealer := true;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS queue_business_review ON public.profiles;
+CREATE TRIGGER queue_business_review BEFORE UPDATE OF abn,abn_verified_at ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.fs_queue_dealer();
+INSERT INTO public.dealer_applications(user_id,business_name,abn,location)
+  SELECT id,coalesce(abn_business_name,full_name,'Business'),abn,coalesce(abn_state,location,'Australia')
+  FROM public.profiles p WHERE account_type='business' AND dealer_id IS NULL AND abn_verified_at IS NOT NULL AND abn IS NOT NULL
+  AND NOT EXISTS (SELECT FROM public.dealer_applications d WHERE d.user_id=p.id AND d.abn=p.abn);
+
+CREATE OR REPLACE FUNCTION public.fs_review_dealer(actor uuid, item uuid, approve boolean, reason text)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE
+  app public.dealer_applications;
+  applicant public.profiles;
+  directory_id uuid;
+  decision text := CASE WHEN approve THEN 'approved' ELSE 'rejected' END;
+BEGIN
+  SELECT * INTO STRICT applicant FROM public.profiles WHERE id=(SELECT user_id FROM public.dealer_applications WHERE id=item) FOR UPDATE;
+  SELECT * INTO STRICT app FROM public.dealer_applications WHERE id=item AND status='pending' FOR UPDATE;
+  IF NOT EXISTS (SELECT FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL)
+    OR actor=app.user_id THEN RAISE EXCEPTION 'invalid_admin'; END IF;
+  IF approve THEN
+    IF applicant.abn_verified_at IS NULL OR applicant.abn IS NULL OR applicant.abn IS DISTINCT FROM app.abn
+      OR applicant.suspended_at IS NOT NULL OR applicant.account_type IS DISTINCT FROM 'business'
+      OR applicant.dealer_id IS NOT NULL THEN RAISE EXCEPTION 'verification_required'; END IF;
+    INSERT INTO public.dealers(name,location,since,verified,rating)
+      VALUES(coalesce(applicant.abn_business_name,app.business_name),app.location,extract(year FROM now()),true,NULL)
+      RETURNING id INTO directory_id;
+    UPDATE public.profiles SET dealer_id=directory_id, is_dealer=true, pending_dealer=false,
+      role=CASE WHEN role='admin' THEN role ELSE 'dealer' END WHERE id=app.user_id;
+    UPDATE public.aircraft SET dealer_id=directory_id WHERE user_id=app.user_id;
+  ELSIF nullif(btrim(reason),'') IS NULL THEN RAISE EXCEPTION 'reason_required';
+  ELSE UPDATE public.profiles SET pending_dealer=false WHERE id=app.user_id;
+  END IF;
+  UPDATE public.dealer_applications SET status=decision,reviewed_by=actor,reviewed_at=now(),
+    rejection_reason=CASE WHEN NOT approve THEN reason END WHERE id=item;
+  INSERT INTO public.admin_audit(admin_id,action,target_type,target_id,before,after)
+    VALUES(actor,'dealer_app.'||decision,'dealer_applications',item,'{"status":"pending"}',
+      jsonb_build_object('status',decision,'dealer_id',directory_id));
+  INSERT INTO public.notifications(user_id,type,title,body,link) VALUES
+    (app.user_id,'dealer_app.'||decision,'Dealer application '||decision,CASE WHEN approve THEN app.business_name ELSE reason END,'/dashboard');
+  RETURN jsonb_build_object('status',decision,'user_id',app.user_id,'business_name',app.business_name);
+END $$;
+REVOKE ALL ON FUNCTION public.fs_review_dealer(uuid,uuid,boolean,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_review_dealer(uuid,uuid,boolean,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.fs_review_report(actor uuid, item uuid, decision text)
+RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+  IF decision NOT IN ('dismissed','actioned') OR NOT EXISTS
+   (SELECT FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL)
+    THEN RAISE EXCEPTION 'invalid_review'; END IF;
+  UPDATE public.listing_reports SET reviewed_by=actor,reviewed_at=now(),status=decision WHERE id=item AND status='open';
+  IF NOT FOUND THEN RAISE EXCEPTION 'already_reviewed'; END IF;
+  INSERT INTO public.admin_audit(admin_id,action,target_type,target_id,before,after)
+    VALUES(actor,'report.'||decision,'listing_reports',item,'{"status":"open"}',jsonb_build_object('status',decision));
+END $$;
+REVOKE ALL ON FUNCTION public.fs_review_report(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_review_report(uuid,uuid,text) TO service_role;
+COMMIT;
+
+-- 2026_12_13_03_operations.sql
+BEGIN;
+-- Invoker views retain base-table RLS. The explicit admin predicate also
+-- keeps owners' own rows out of these operational projections at AAL1.
+CREATE OR REPLACE VIEW public.fs_ops_listings WITH (security_invoker=true) AS
+ SELECT a.id,a.title,a.price,a.manufacturer,a.model,a.year,a.category,a.condition,a.state,a.city,
+   a.ttaf,a.eng_hours,a.eng_tbo,a.avionics,a.rego,a.useful_load,a.range_nm,a.fuel_burn,a.cruise_kts,
+   a.ifr,a.retractable,a.pressurised,a.glass_cockpit,a.images,a.featured,a.dealer_id,a.user_id,
+   a.description,a.specs,a.status,a.created_at,a.updated_at,a.mtow,a.service_ceiling,a.engine_count,
+   a.engine_type,a.engine_make,a.avionics_suite,a.autopilot,a.adsb_in,a.adsb_out,a.syn_vis,a.de_ice,
+   a.air_con,a.cargo_door,a.parachute,a.damage_history,a.logbooks_complete,a.hangared,a.owner_count,
+   a.rejection_reason,a.view_count,a.expires_at,a.renewal_reminder_sent_at,a.model_slug,a.country,
+   a.seller_abn_verified, jsonb_build_object('id',d.id,'name',d.name) dealer, d.name dealer_name,
+   concat_ws(' ',a.title,a.manufacturer,a.model,a.rego,d.name) search_text
+ FROM public.aircraft a LEFT JOIN public.dealers d ON d.id=a.dealer_id
+ WHERE (SELECT public.fs_is_admin()) AND a.specs->>'photos_pending' IS DISTINCT FROM 'true';
+CREATE OR REPLACE VIEW public.fs_ops_people WITH (security_invoker=true) AS
+ SELECT p.*, (SELECT count(*) FROM public.aircraft a WHERE a.user_id=p.id) listings_count,
+   concat_ws(' ',p.email,p.full_name) search_text FROM public.profiles p WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_applications WITH (security_invoker=true) AS
+ SELECT d.*, jsonb_build_object('id',p.id,'email',p.email,'full_name',p.full_name) applicant,
+   concat_ws(' ',d.business_name,d.location,d.abn,p.email,p.full_name) search_text
+ FROM public.dealer_applications d JOIN public.profiles p ON p.id=d.user_id WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_inbox WITH (security_invoker=true) AS
+ SELECT e.*, jsonb_build_object('id',a.id,'title',a.title) aircraft, a.title aircraft_title,
+   coalesce(e.type,'enquiry')='enquiry' is_enquiry, concat_ws(' ',e.name,e.email,e.phone,e.message,a.title) search_text
+ FROM public.enquiries e LEFT JOIN public.aircraft a ON a.id=e.aircraft_id WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_content WITH (security_invoker=true) AS
+ SELECT n.*,concat_ws(' ',n.title,n.excerpt,n.category,n.slug) search_text FROM public.news_articles n WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_audit WITH (security_invoker=true) AS
+ SELECT a.*,concat_ws(' ',replace(a.action,'.',' '),a.target_type,a.target_id,a.before,a.after) search_text
+ FROM public.admin_audit a WHERE (SELECT public.fs_is_admin());
+GRANT SELECT ON public.fs_ops_listings,public.fs_ops_people,public.fs_ops_applications,
+  public.fs_ops_inbox,public.fs_ops_content,public.fs_ops_audit TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.fs_admin_counts() RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT jsonb_build_object(
+  'listingsPending',(SELECT count(*) FROM public.fs_ops_listings WHERE status='pending'),
+  'listingsActive',(SELECT count(*) FROM public.aircraft WHERE status='active'),
+  'enquiriesNew',(SELECT count(*) FROM public.fs_ops_inbox WHERE is_enquiry AND status='new'),
+  'leadsNew',(SELECT count(*) FROM public.fs_ops_inbox WHERE NOT is_enquiry AND status='new'),
+  'dealerAppsPending',(SELECT count(*) FROM public.dealer_applications WHERE status='pending'),
+  'reports',(SELECT count(*) FROM public.listing_reports WHERE status='open'),
+  'users',(SELECT count(*) FROM public.profiles),
+  'dealers',(SELECT count(*) FROM public.dealers WHERE verified),
+  'articles',(SELECT count(*) FROM public.news_articles),
+  'suspended',(SELECT count(*) FROM public.profiles WHERE suspended_at IS NOT NULL)
+ ) WHERE (SELECT public.fs_is_admin());
+$$;
+REVOKE ALL ON FUNCTION public.fs_admin_counts() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.fs_admin_counts() TO authenticated;
+COMMIT;

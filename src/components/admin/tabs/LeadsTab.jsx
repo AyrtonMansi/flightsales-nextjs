@@ -1,9 +1,8 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useAdminEnquiries } from '../../../lib/hooks';
 import { showToast } from '../../../lib/toast';
 import { LEAD_STATUSES } from '../../../lib/statuses';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
 
@@ -13,36 +12,11 @@ import StatusBadge from '../StatusBadge';
 const TYPE_LABELS = { finance: 'Finance', insurance: 'Insurance', valuation: 'Valuation' };
 
 export default function LeadsTab() {
-  const { enquiries, loading, updateStatus } = useAdminEnquiries();
   const [typeFilter, setTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const { t, loading, updateStatus } = useAdminEnquiries('leads',statusFilter,typeFilter);
 
-  // Platform leads = enquiries with type other than 'enquiry'.
-  const allLeads = useMemo(
-    () => enquiries.filter(e => e.type && e.type !== 'enquiry'),
-    [enquiries]
-  );
-
-  // Apply both filters before search/sort/pagination.
-  const filtered = useMemo(() => {
-    let out = allLeads;
-    if (typeFilter !== 'all') out = out.filter(l => l.type === typeFilter);
-    if (statusFilter !== 'all') out = out.filter(l => (l.status || 'new') === statusFilter);
-    return out;
-  }, [allLeads, typeFilter, statusFilter]);
-
-  const t = useTableState(filtered, {
-    pageSize: 25,
-    searchFields: ['name', 'email', 'phone', 'message', 'aircraft.title'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
-
-  const typeCounts = useMemo(() => ({
-    all: allLeads.length,
-    finance: allLeads.filter(l => l.type === 'finance').length,
-    insurance: allLeads.filter(l => l.type === 'insurance').length,
-    valuation: allLeads.filter(l => l.type === 'valuation').length,
-  }), [allLeads]);
+  const typeCounts=t.counts;
 
   const handleStatus = async (id, status) => {
     try { await updateStatus(id, status); showToast(`Marked ${status}`); }
@@ -62,7 +36,7 @@ export default function LeadsTab() {
         ]}
         statusValue={typeFilter}
         onStatusChange={setTypeFilter}
-        filteredCount={t.filteredCount} totalCount={allLeads.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
         right={
           <select
             className="fs-admin-select"
@@ -78,7 +52,7 @@ export default function LeadsTab() {
         }
       />
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading leads…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty"><h3>No leads match</h3></div>

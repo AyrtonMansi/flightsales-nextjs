@@ -2,19 +2,14 @@
 import { useState } from 'react';
 import { useAdminUsers } from '../../../lib/hooks';
 import { showToast } from '../../../lib/toast';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import ConfirmDialog from '../ConfirmDialog';
 
 export default function UsersTab() {
-  const { users, loading, promoteToDealer, suspendUser, unsuspendUser } = useAdminUsers();
+  const { t, loading, promoteToDealer, suspendUser, unsuspendUser } = useAdminUsers();
   const [confirm, setConfirm] = useState(null); // { kind, user }
 
-  const t = useTableState(users, {
-    pageSize: 25,
-    searchFields: ['email', 'full_name'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
+
 
   const wrap = (fn, ok) => async (...a) => {
     try { await fn(...a); showToast(ok); }
@@ -30,10 +25,10 @@ export default function UsersTab() {
       <AdminTableToolbar
         search={t.search} onSearch={t.setSearch}
         placeholder="Search by name or email…"
-        filteredCount={t.filteredCount} totalCount={users.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
       />
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading users…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty"><h3>No users match</h3></div>

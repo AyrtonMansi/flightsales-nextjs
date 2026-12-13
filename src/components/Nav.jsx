@@ -198,7 +198,7 @@ const Nav = ({ page, setPage, setMobileOpen, mobileOpen, user, signOut, setDashb
             <div className="fs-mnav-id-text">
               <p className="fs-mnav-name">{user.full_name || user.email}</p>
               <p className="fs-mnav-sub">
-                {user.role === 'admin' ? 'Admin' : (user.role === 'dealer' ? 'Verified Dealer' : 'Private Seller')}
+                {user.role === 'admin' ? 'Admin' : (user.role === 'dealer' ? 'Business account' : 'Private Seller')}
               </p>
             </div>
           </div>

@@ -25,6 +25,8 @@ const ADMIN_ROUTES = [
   '/api/admin/users',
   '/api/admin/dealer-apps',
   '/api/admin/notify',
+  '/api/admin/partners',
+  '/api/admin/reports',
 ];
 
 test.describe('admin API has no shared-secret bypass', () => {

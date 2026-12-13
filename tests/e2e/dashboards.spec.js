@@ -53,7 +53,7 @@ test.describe('Role dashboards', () => {
     await expect(page.getByRole('heading', { name: 'Admin control centre' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
 
-    for (const tab of ['Listings', 'Users', 'Dealer applications', 'Enquiries', 'Lead management', 'Audit']) {
+    for (const tab of ['Listings', 'Reports', 'Users', 'Dealer applications', 'Enquiries', 'Lead management', 'Audit']) {
       await page.getByRole('tab', { name: new RegExp(`^${tab}`, 'i') }).click();
       await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
     }

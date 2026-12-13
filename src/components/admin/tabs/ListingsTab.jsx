@@ -1,8 +1,7 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useAdminListings } from '../../../lib/hooks';
 import { showToast } from '../../../lib/toast';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
 import ConfirmDialog from '../ConfirmDialog';
@@ -17,35 +16,17 @@ const STATUS_OPTIONS = (counts) => [
 ];
 
 export default function ListingsTab() {
-  const {
-    listings, loading,
-    updateStatus, rejectListing, setFeatured, bulkUpdateStatus,
-  } = useAdminListings();
-
   const [statusFilter, setStatusFilter] = useState('pending');
+  const {
+    t, loading,
+    updateStatus, rejectListing, setFeatured, bulkUpdateStatus,
+  } = useAdminListings(statusFilter);
+
   const [openListing, setOpenListing] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null); // { kind, ids, ... }
 
-  const counts = useMemo(() => ({
-    pending: listings.filter(l => l.status === 'pending').length,
-    active: listings.filter(l => l.status === 'active').length,
-    rejected: listings.filter(l => l.status === 'rejected').length,
-    sold: listings.filter(l => l.status === 'sold').length,
-    archived: listings.filter(l => l.status === 'archived').length,
-    total: listings.length,
-  }), [listings]);
-
-  const filteredByStatus = useMemo(() => {
-    if (statusFilter === 'all') return listings;
-    return listings.filter(l => (l.status || 'pending') === statusFilter);
-  }, [listings, statusFilter]);
-
-  const t = useTableState(filteredByStatus, {
-    pageSize: 25,
-    searchFields: ['title', 'manufacturer', 'model', 'rego', 'dealer.name'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
+  const counts=t.counts;
 
   const allSelected = t.pageRows.length > 0 && t.pageRows.every(r => selected.has(r.id));
   const toggleSelectAll = () => {
@@ -90,7 +71,7 @@ export default function ListingsTab() {
         statusOptions={STATUS_OPTIONS(counts)}
         statusValue={statusFilter}
         onStatusChange={setStatusFilter}
-        filteredCount={t.filteredCount} totalCount={listings.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
       />
 
       {selected.size > 0 && (
@@ -116,7 +97,7 @@ export default function ListingsTab() {
         </div>
       )}
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading listings…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty">

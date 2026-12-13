@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
+import { authedFetch, authedPostJson } from '../authedFetch';
+import { showToast } from '../toast';
 import { supabase } from '../supabase';
 
 // Affiliate partners — public-read of active partners (used by listing
@@ -55,6 +57,23 @@ export function useActiveAffiliates(filters = {}) {
 
 // Admin-side hook — returns ALL affiliates regardless of status, plus
 // CRUD helpers. Gated by RLS to admin role.
+async function readPartners(leads=false) {
+  const rows = [];
+  while (true) {
+    const res = await authedFetch('/api/admin/partners?offset='+rows.length+(leads?'&leads=1':''));
+    if (!res.ok) throw new Error('Partners unavailable');
+    const {data} = await res.json();
+    rows.push(...data);
+    if(data.length<100) return rows;
+  }
+}
+
+async function mutate(action,id,patch) {
+  const {res,json} = await authedPostJson('/api/admin/partners',{action,id,patch});
+  if (!res.ok) throw new Error(json?.error || 'Could not save changes');
+  return json.data;
+}
+
 export function useAffiliates() {
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -62,11 +81,8 @@ export function useAffiliates() {
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await supabase
-        .from('affiliates')
-        .select('*')
-        .order('created_at', { ascending: false });
-      setAffiliates(data || []);
+      setAffiliates(await readPartners());
+    } catch { showToast('Partners unavailable.');
     } finally {
       setLoading(false);
     }
@@ -75,25 +91,19 @@ export function useAffiliates() {
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
   const create = async (patch) => {
-    const { data, error } = await supabase
-      .from('affiliates').insert(patch).select().single();
-    if (error) throw error;
+    const data = await mutate('create',null,patch);
     setAffiliates((prev) => [data, ...prev]);
     return data;
   };
 
   const update = async (id, patch) => {
-    const { data, error } = await supabase
-      .from('affiliates').update({ ...patch, updated_at: new Date().toISOString() })
-      .eq('id', id).select().single();
-    if (error) throw error;
+    const data = await mutate('update',id,patch);
     setAffiliates((prev) => prev.map((a) => a.id === id ? data : a));
     return data;
   };
 
   const remove = async (id) => {
-    const { error } = await supabase.from('affiliates').delete().eq('id', id);
-    if (error) throw error;
+    await mutate('remove',id);
     setAffiliates((prev) => prev.filter((a) => a.id !== id));
   };
 
@@ -112,12 +122,8 @@ export function useAffiliateLeads() {
       // Safety cap, not real pagination — leads are an append-only log
       // that will keep growing, unlike affiliates itself (curated,
       // bounded reference data).
-      const { data } = await supabase
-        .from('affiliate_leads')
-        .select('*, affiliate:affiliates(id, name, type)')
-        .order('created_at', { ascending: false })
-        .limit(2000);
-      setLeads(data || []);
+      setLeads(await readPartners(true));
+    } catch { showToast('Leads unavailable.');
     } finally {
       setLoading(false);
     }
@@ -126,13 +132,8 @@ export function useAffiliateLeads() {
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
   const updateStatus = async (id, patch) => {
-    const { data, error } = await supabase
-      .from('affiliate_leads')
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq('id', id)
-      .select('*, affiliate:affiliates(id, name, type)')
-      .single();
-    if (error) throw error;
+    const data = await mutate('lead',id,patch).catch(()=>null);
+    if (!data) return showToast('Could not save lead.');
     setLeads((prev) => prev.map((l) => l.id === id ? data : l));
     return data;
   };

@@ -179,7 +179,7 @@ const ListingDetail = ({ listing, similar = [], crumbs = [] }) => {
                 </Link>
               ) : (
                 <p className="fs-listing-seller-private">
-                  <strong>Private seller</strong>
+                  <strong>{l.seller_abn_verified ? 'Seller' : 'Private seller'}</strong>
                   <span>Send an enquiry and the seller will reply to you directly.</span>
                 </p>
               )}
