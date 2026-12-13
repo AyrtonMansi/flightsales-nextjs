@@ -1,3 +1,5 @@
+import { catalogueName, manufacturerValues } from './manufacturerNames';
+
 // Central filter state for the buy page. One reducer replaces the 30+
 // useState calls that BuyPage was carrying. Single source of truth for
 // what's in the URL, what gets sent to the DB query, and what the active-
@@ -107,7 +109,7 @@ export function countActiveTotal(state) {
 export function toQueryFilters(state) {
   return {
     categories: state.categories,
-    manufacturers: state.manufacturers,
+    manufacturers: manufacturerValues(state.manufacturers),
     models: state.models,
     countries: state.countries,
     states: state.states,
@@ -212,7 +214,9 @@ export function searchParamsToFilters(params, base = initialFilters) {
   if (q != null) next.search = q;
   for (const [field, key] of Object.entries(ARRAY_PARAMS)) {
     const v = params.get(key);
-    if (v != null) next[field] = splitEscaped(v).filter(Boolean);
+    if (v == null) continue;
+    const items = splitEscaped(v).filter(Boolean);
+    next[field] = field === 'manufacturers' ? [...new Set(items.map(catalogueName))] : items;
   }
   for (const [field, key] of Object.entries(BOOL_PARAMS)) if (params.get(key) === '1') next[field] = true;
   for (const [field, key] of Object.entries(SCALAR_PARAMS)) {

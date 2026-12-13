@@ -22,7 +22,7 @@ const MAKE_PATTERNS = [
   [/\b(cessna|182[a-z]?|172[a-z]?|152|206|skyhawk|skylane)\b/, 'Cessna'],
   [/\b(cirrus|sr22t?|sr20)\b/, 'Cirrus'],
   [/\b(piper|pa-28|pa28|archer|warrior)\b/, 'Piper'],
-  [/\b(diamond|da40|da42)\b/, 'Diamond'],
+  [/\b(diamond|da20|da40|da42|da50|da62)\b/, 'Diamond'],
   [/\b(robinson|r44|r22|r66)\b/, 'Robinson'],
   [/\b(sling|tsi)\b/, 'Sling'],
   [/\b(pilatus|pc-12|pc-24)\b/, 'Pilatus'],
@@ -30,7 +30,8 @@ const MAKE_PATTERNS = [
   [/\b(jabiru)\b/, 'Jabiru'],
   [/\b(mooney)\b/, 'Mooney'],
   [/\b(tecnama?)\b/, 'Tecnam'],
-  [/\b(bristell)\b/, 'BRM Aero'],
+  [/\bbristell\b/, 'Bristell'],
+  [/\bbrm aero\b/, 'BRM Aero'],
   [/\b(pipistrel)\b/, 'Pipistrel'],
 ];
 
@@ -55,8 +56,8 @@ const TYPES = [
 ];
 
 const MODEL_TO_CATEGORY = [
-  [/\b(172[a-z]?|152|182[a-z]?|206|pa-28|skyhawk|skylane|cherokee|warrior|archer|sr20|sr22t?|da40|bonanza|mooney)\b/, 'Single Engine Piston'],
-  [/\b(da42|baron|seneca|310|aztec|seminole|duchess|navajo)\b/, 'Multi Engine Piston'],
+  [/\b(172[a-z]?|152|182[a-z]?|206|pa-28|skyhawk|skylane|cherokee|warrior|archer|sr20|sr22t?|da20|da40|da50|bonanza|mooney)\b/, 'Single Engine Piston'],
+  [/\b(da42|da62|baron|seneca|310|aztec|seminole|duchess|navajo)\b/, 'Multi Engine Piston'],
   [/\b(pc-12|pc12|king.air|caravan|tbm|meridian|cheyenne|conquest)\b/, 'Turboprop'],
   [/\b(pc-24|hondajet|phenom|legacy|cj1|cj2|cj3|cj4|m2|mustang)\b/, 'Light Jet'],
   [/\b(r22|r44|r66|bell.206|bell.407|jetranger|longranger|ec120|ec130)\b/, 'Helicopter'],

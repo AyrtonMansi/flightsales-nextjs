@@ -2,6 +2,7 @@
 import { useMemo, useEffect, useState } from 'react';
 import { supabase } from './supabase';
 import { isSupabaseConfigured } from './hooks/_shared';
+import { catalogueName } from './manufacturerNames';
 import { toQueryFilters } from './filterReducer';
 import { sanitizeSearchTerm, searchKey } from './aircraftQuery';
 
@@ -198,7 +199,11 @@ export function useFacets(state) {
   return useMemo(()=>{
     const output={loading,total:data?.total,unavailable:!loading && !data};
     for(const dimension of dimensions) {
-      const map=new Map(Object.entries(data?.[dimension]||{}));
+      const map = new Map();
+      for (const [name, count] of Object.entries(data?.[dimension] || {})) {
+        const label = dimension === 'makeCounts' ? catalogueName(name) : name;
+        map.set(label, (map.get(label) ?? 0) + Number(count));
+      }
       if(!data) map.unavailable=true;
       output[dimension]=map;
     }

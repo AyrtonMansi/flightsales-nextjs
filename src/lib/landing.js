@@ -7,6 +7,7 @@
 
 import { MAKES_SEED, MODELS_SEED } from './aircraftCatalogueSeed';
 import { initialFilters, filtersToSearchParams } from './filterReducer';
+import { catalogueName } from './manufacturerNames';
 import { slugify } from './routes';
 import {
   STATE_NAMES, AIRCRAFT_TYPES, typePath, statePath, makePath, modelPath, typeForCategory,
@@ -32,7 +33,7 @@ for (const model of MODELS_SEED) {
 
 // Manufacturer name (as stored on a listing) → catalogue make.
 export function makeForName(name) {
-  const wanted = String(name || '').trim().toLowerCase();
+  const wanted = String(catalogueName(name) || '').trim().toLowerCase();
   if (!wanted) return null;
   return MAKES_SEED.find((m) => m.name.toLowerCase() === wanted || m.slug === slugify(wanted)) || null;
 }

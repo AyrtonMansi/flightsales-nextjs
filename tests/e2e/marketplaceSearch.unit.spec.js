@@ -3,7 +3,7 @@ import { familyForModel } from '../../src/lib/landing';
 import { parseAiQuery } from '../../src/lib/parseAiQuery';
 import { filterByTboRemaining } from '../../src/lib/aircraftQuery';
 import { searchSeed } from '../../src/lib/searchSeed';
-import { initialFilters } from '../../src/lib/filterReducer';
+import { initialFilters, toQueryFilters } from '../../src/lib/filterReducer';
 
 for (const model of ['Cessna 182', 'Cirrus SR22', 'Piper PA-28', 'Robinson R44', 'Bell 206', 'PC-12', 'Cessna 172S']) {
   test(model + ' has no implied price', () => {
@@ -54,4 +54,18 @@ test('generic jets cover all three jet classes and explicit models retain zero-h
     search:'', countries:['AU'], maxPrice:'2000000', categories:['Light Jet','Midsize Jet','Heavy Jet'],
   });
   expect(searchSeed(parseAiQuery('SR22 SMOH under 0'))).toMatchObject({search:'SR22', smohMax:'0'});
+});
+
+test('smart searches match the seller catalogue and legacy manufacturer names with one chip', () => {
+  for (const [term, current, previous, model] of [
+    ['Low-hours Robinson R44', 'Robinson Helicopter', 'Robinson', 'R44'],
+    ['Diamond DA42', 'Diamond Aircraft', 'Diamond', 'DA42'],
+    ['Sling TSi', 'Sling Aircraft', 'Sling', 'TSi'],
+    ['Bristell NG5', 'Bristell', 'BRM Aero', 'NG5'],
+  ]) {
+    const state = searchSeed(parseAiQuery(term));
+    expect(state.manufacturers).toEqual([current]);
+    expect(state.search).toBe(model);
+    expect(toQueryFilters(state).manufacturers).toEqual([current, previous]);
+  }
 });

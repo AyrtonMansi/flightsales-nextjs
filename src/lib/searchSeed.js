@@ -1,3 +1,4 @@
+import { catalogueName } from './manufacturerNames';
 import { initialFilters } from './filterReducer';
 
 // Both hero controls and natural-language search enter the same filter model.
@@ -9,7 +10,7 @@ export function searchSeed(parsed = {}, base = initialFilters) {
     ...base,
     search: parsed.query ?? base.search,
     categories: parsed.cat ? [parsed.cat] : parsed.categories ?? base.categories,
-    manufacturers: parsed.make ? [parsed.make] : base.manufacturers,
+    manufacturers: parsed.make ? [catalogueName(parsed.make)] : base.manufacturers,
     states: parsed.state ? [parsed.state] : parsed.country && parsed.country !== 'AU' ? [] : base.states,
     countries: parsed.country ? [parsed.country] : parsed.state ? [] : base.countries,
     conditions: parsed.cond ? [parsed.cond] : base.conditions,
