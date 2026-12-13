@@ -1,5 +1,5 @@
+import { useSellerPage } from './sellerPage';
 import {authedPostJson} from '../authedFetch';
-import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../supabase';
 
 // User's own aircraft listings + the mutation surfaces (create, update,
@@ -8,24 +8,7 @@ import { supabase } from '../supabase';
 // trigger); publishing and featuring go through /api/admin/listings.
 
 export function useMyListings(userId) {
-  const [listings, setListings] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchListings = useCallback(async () => {
-    if (!userId) { setListings([]); setLoading(false); return; }
-    try {
-      const { data } = await supabase
-        .from('aircraft')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
-      setListings(data || []);
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
-
-  useEffect(() => { fetchListings(); }, [fetchListings]);
+  const {rows:listings,pager,loading,refetch}=useSellerPage(userId,'aircraft');
 
   // Mutations throw on failure so callers can toast the message. Previously
   // we swallowed errors silently — user clicked "Delete", nothing happened,
@@ -34,14 +17,14 @@ export function useMyListings(userId) {
   const deleteListing = async (id) => {
     const { error } = await supabase.from('aircraft').delete().eq('id', id).eq('user_id', userId);
     if (error) throw error;
-    setListings(prev => prev.filter(l => l.id !== id));
+    refetch();
   };
 
   const updateListingStatus = async (id, status) => {
     if(status==='renew'){
       const {json}=await authedPostJson('/api/listings/renew',{id});
       if(!json?.ok) throw new Error('Renewal unavailable. Refresh your inventory and try again.');
-      fetchListings();
+      refetch();
       return json.listing;
     }
     const { data, error } = await supabase
@@ -52,11 +35,11 @@ export function useMyListings(userId) {
       .select()
       .single();
     if (error) throw error;
-    setListings(prev => prev.map(l => l.id === id ? data : l));
+    refetch();
     return data;
   };
 
-  return { listings, loading, refetch: fetchListings, deleteListing, updateListingStatus };
+  return { listings, loading, pager, refetch, deleteListing, updateListingStatus };
 }
 
 export async function createListing(listingData, userId) {

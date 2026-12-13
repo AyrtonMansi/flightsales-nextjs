@@ -380,6 +380,8 @@ SELECT t.expect_count('pending expiry delivery persists',1,'SELECT FROM expiry_n
 SELECT t.expect('accept listing report','ok',$$INSERT INTO listing_reports(aircraft_id,reason) VALUES ('c0000000-0000-0000-0000-000000000001','Synthetic report')$$);
 SELECT t.expect('resolve report','ok',$$SELECT fs_review_report(t.id('admin'),(SELECT id FROM listing_reports WHERE reason='Synthetic report'),'dismissed')$$);
 SELECT t.expect_count('report audit persisted',1,$$SELECT FROM admin_audit WHERE action='report.dismissed'$$);
+SELECT t.as('alice');
+SELECT t.expect_count('only own aircraft in dashboard totals',1,$$SELECT WHERE (fs_seller_totals()->>'listings')::int=1$$);
 SELECT t.as('bob');
 SELECT t.expect_count('no expiry queue in the browser',-1,'SELECT FROM expiry_notices');
 SELECT t.as('service');

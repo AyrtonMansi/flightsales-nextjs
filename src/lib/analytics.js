@@ -6,12 +6,11 @@
 // dev, or the env var unset) every call is a silent no-op — callers never
 // have to guard, and no events are dropped to the console.
 //
-// Usage:  track('search_submit', { query })
+// Usage:  track('search_submit', { source: 'buy_ai' })
 //         track('filter_apply', { field: 'categories', count: 3 })
 //
 // Event names are snake_case verbs/nouns; props stay small and
-// low-cardinality (counts, field names, enums) — never PII or free text
-// beyond a short search string.
+// low-cardinality (counts, field names, enums). Do not send free text or contact details.
 
 export function track(event, props) {
   if (typeof window === 'undefined') return;

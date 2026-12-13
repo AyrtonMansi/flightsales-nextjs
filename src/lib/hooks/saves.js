@@ -17,7 +17,7 @@ export function useSavedAircraft(userId) {
     async function fetch() {
       const { data } = await supabase
         .from('saved_aircraft')
-        .select(`aircraft_id, aircraft:aircraft(*, dealer:dealers(name, rating))`)
+        .select(`aircraft_id, aircraft:aircraft(*, dealer:dealers(id,name,rating,verified))`)
         .eq('user_id', userId);
       if (current && data) {
         setSavedIds(new Set(data.map(s => s.aircraft_id)));
@@ -32,25 +32,25 @@ export function useSavedAircraft(userId) {
     if (!userId || busy.current.has(aircraftId)) return null;
     busy.current.add(aircraftId);
     try {
-    const isSaved = savedIds.has(aircraftId);
-    if (isSaved) {
-      const { error } = await supabase.from('saved_aircraft').delete().eq('user_id', userId).eq('aircraft_id', aircraftId).select('aircraft_id').single();
-      if (error) throw error;
-      setSavedIds(prev => { const n = new Set(prev); n.delete(aircraftId); return n; });
-      setSavedListings(prev => prev.filter(l => l.id !== aircraftId));
-      return false;
-    } else {
-      const { error } = await supabase.from('saved_aircraft').insert({ user_id: userId, aircraft_id: aircraftId });
-      if (error) throw error;
-      setSavedIds(prev => new Set([...prev, aircraftId]));
-      const { data } = await supabase
-        .from('aircraft')
-        .select(`*, dealer:dealers(name, rating)`)
-        .eq('id', aircraftId)
-        .single();
-      if (data) setSavedListings(prev => [...prev, data]);
-      return true;
-    }
+      const isSaved = savedIds.has(aircraftId);
+      if (isSaved) {
+        const { error } = await supabase.from('saved_aircraft').delete().eq('user_id', userId).eq('aircraft_id', aircraftId).select('aircraft_id').single();
+        if (error) throw error;
+        setSavedIds(prev => { const n = new Set(prev); n.delete(aircraftId); return n; });
+        setSavedListings(prev => prev.filter(l => l.id !== aircraftId));
+        return false;
+      } else {
+        const { error } = await supabase.from('saved_aircraft').insert({ user_id: userId, aircraft_id: aircraftId });
+        if (error) throw error;
+        setSavedIds(prev => new Set([...prev, aircraftId]));
+        const { data } = await supabase
+          .from('aircraft')
+          .select(`*, dealer:dealers(id,name,rating,verified)`)
+          .eq('id', aircraftId)
+          .single();
+        if (data) setSavedListings(prev => [...prev, data]);
+        return true;
+      }
     } finally { busy.current.delete(aircraftId); }
   };
 

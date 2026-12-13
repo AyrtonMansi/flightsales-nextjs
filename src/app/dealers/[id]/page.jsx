@@ -36,12 +36,12 @@ export default async function Page({ params }) {
   const { id } = await params;
   const dealer = UUID.test(id) ? await fetchDealer(id) : null;
   if (!dealer) notFound();
-  const stock = await searchListings({ dealerId: dealer.id });
+  const stock = await searchListings({ dealerId: dealer.id, page:1, pageSize:12 });
   const crumbs = [{ href: '/', label: 'Home' }, { href: '/dealers', label: 'Dealers' }, { label: dealer.name }];
   return (
     <>
       <JsonLd data={graph(dealerBusiness(dealer), breadcrumbs(crumbs, dealerPath(dealer)))} />
-      <DealerRoute dealer={dealer} initialListings={stock?.rows ?? null} />
+      <DealerRoute dealer={dealer} initialListings={stock} />
     </>
   );
 }

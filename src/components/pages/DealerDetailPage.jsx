@@ -6,13 +6,15 @@ import { Icons } from '../Icons';
 import { useAircraft } from '../../lib/hooks/aircraft';
 import Turnstile from '../Turnstile';
 import { searchKey } from '../../lib/aircraftQuery';
+import InventoryPager from '../InventoryPager';
 import ListingCard from '../ListingCard';
 
 const DealerDetailPage = ({ dealer, initialListings = null, savedIds, onSave }) => {
-  const dealerFilters = { dealerId: dealer?.id };
-  const { aircraft: dealerListings, loading } = useAircraft(
+  const [page,setPage]=useState(1);
+  const dealerFilters = { dealerId: dealer?.id, page, pageSize:12 };
+  const { aircraft: dealerListings, loading, error, refetch, total } = useAircraft(
     dealerFilters,
-    initialListings ? { key: searchKey(dealerFilters), rows: initialListings, total: initialListings.length } : null,
+    initialListings && page===1 ? { key: searchKey(dealerFilters), ...initialListings } : null,
   );
   const [contactSent, setContactSent] = useState(false);
   const [contactSending, setContactSending] = useState(false);
@@ -87,10 +89,10 @@ const DealerDetailPage = ({ dealer, initialListings = null, savedIds, onSave }) 
             <div>
               <div className="fs-section-header" style={{ marginBottom: 24 }}>
                 <h2 style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.03em" }}>
-                  {listings.length} aircraft
+                  {total} aircraft
                 </h2>
               </div>
-              {loading ? (
+              {error ? null : loading ? (
                 <div className="fs-grid">
                   {[1,2,3].map(i => <div key={i} style={{ height: 360, background: "var(--fs-bg-2)", borderRadius: "var(--fs-radius)", animation: "fs-pulse 1.5s infinite" }} />)}
                 </div>
@@ -106,6 +108,7 @@ const DealerDetailPage = ({ dealer, initialListings = null, savedIds, onSave }) 
                   ))}
                 </div>
               )}
+              <InventoryPager {...{page,setPage,error,refetch,totalPages:Math.ceil(total/12)}} />
             </div>
 
             <div>

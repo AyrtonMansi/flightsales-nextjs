@@ -153,6 +153,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     requestAnimationFrame(() => dialogRef.current?.querySelector('[data-autofocus]')?.focus());
                     track('enquiry_submit', { source: 'listing' });
                   } catch (err) {
+                    track('enquiry_failed', { source: 'listing' });
                     setSendError(formError(err.message));
                     setTurnstileToken(null);
                     setAttempt(previous => previous + 1);

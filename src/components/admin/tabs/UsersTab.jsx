@@ -114,7 +114,7 @@ export default function UsersTab() {
         }
         message={
           confirm?.kind === 'promote'
-            ? 'They\'ll be flagged as a verified dealer. You can revert this anytime.'
+            ? 'This enables business tools. Public verification requires approval of a dealer application.'
             : 'Suspended users can\'t log in or make changes. The reason is recorded for audit.'
         }
         confirmLabel={confirm?.kind === 'promote' ? 'Promote' : 'Suspend'}
