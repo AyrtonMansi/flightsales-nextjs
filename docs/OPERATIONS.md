@@ -53,8 +53,13 @@ same list for local use.
    an empty database: tables, indexes, policies, triggers and the
    `aircraft-images` storage bucket. Do not re-run it on a database that
    already has the tables; use migrations instead.
-3. Auth → Providers: enable Email, and Google if wanted. Set the site URL and
-   add `https://<your-domain>/auth/callback` to the redirect allow-list.
+3. In Auth → Providers, enable Email and optionally Google. Set the Site URL
+   to the public origin. In URL Configuration, allow the confirmation and
+   sign-in destination `https://<your-domain>/auth/callback` and password
+   recovery destination `https://<your-domain>/auth/reset-password`. Check
+   that confirmation links retain the `next` parameter when returning to
+   Sell and Saved. Use email for new business registrations so FlightSales
+   can record the business account type.
 4. Sign up through the site, then make that account an admin:
 
    ```sql

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { BRAND_MARK_PATH } from '../../lib/brandMark';
+import { accountDestination } from '../../lib/accountPaths';
 import { Icons } from '../Icons';
 
 const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, loginDemo }) => {
@@ -14,9 +15,11 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
   const [error, setError] = useState(null);
   const [registerSuccess, setRegisterSuccess] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const destination = () => accountDestination(new URLSearchParams(window.location.search).get('next'));
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get('error') === 'auth') setError('Sign-in was cancelled or the link expired. Please try again.');
     if (params.get('reset') === '1') setMode('forgot');
     else if (params.get('mode') === 'register') setMode('register');
   }, []);
@@ -25,7 +28,7 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
     setLoading(true);
     setError(null);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(destination());
       // Google OAuth redirects — page will reload
     } catch (err) {
       setError(err.message || 'Google sign-in failed. Please try again.');
@@ -47,24 +50,37 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
+    if (loading || registerSuccess) return;
+    if (mode === 'register' && !fullName.trim()) return setError('Enter your full name.');
     setLoading(true);
     setError(null);
     try {
       if (mode === 'login') {
-        await signIn(email, password);
-        const target = new URLSearchParams(window.location.search).get('next');
-        setPage(target === '/sell' ? 'sell' : 'dashboard');
+        await signIn(email.trim(), password);
+        setPage(destination());
       } else if (mode === 'register') {
         if (password.length < 8) throw new Error('Password must be at least 8 characters.');
-        await signUp(email, password, {
-          full_name: fullName,
-          phone,
-          account_type: accountType
-        });
-        setRegisterSuccess(true);
+        const next = destination();
+        const registration = await signUp(email.trim(), password, {
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          account_type: accountType,
+        }, next);
+        setPassword('');
+        if (registration.session) setPage(next);
+        else setRegisterSuccess(true);
       }
     } catch (err) {
-      setError(err.message || 'Authentication failed. Please try again.');
+      const message = {
+        invalid_credentials: 'Email or password incorrect. Please try again.',
+        email_not_confirmed: 'Confirm your email before signing in. Check your inbox and spam folder.',
+        over_email_send_rate_limit: 'Please wait a few minutes before requesting another email.',
+        over_request_rate_limit: 'Too many attempts. Please wait a few minutes and try again.',
+        user_already_exists: 'Try signing in or resetting your password.',
+        weak_password: 'Choose a stronger password with at least eight characters.',
+        signup_disabled: 'Registration is currently unavailable. Please try again later.',
+      }[err.code];
+      setError(message || 'We couldn’t complete that request. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -81,7 +97,7 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
           <p className="fs-login-brand-tagline">Australia's marketplace for aircraft.</p>
           <ul className="fs-login-brand-points">
             <li>Free listings for private sellers</li>
-            <li>Dealers verified against the Australian Business Register</li>
+            <li>Business listings require an active ABN</li>
             <li>No commission on the sale</li>
           </ul>
         </div>
@@ -112,15 +128,15 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
 
         <div style={{ marginBottom: 28 }}>
           <h1 className="fs-display" style={{ fontSize: 32, marginBottom: 8 }}>
-            {mode === 'login' ? 'Welcome back' : 'Create your account'}
+            {mode === 'forgot' ? 'Reset your password' : mode === 'login' ? 'Welcome back' : registerSuccess ? 'Check your email' : 'Create your account'}
           </h1>
           <p style={{ fontSize: 15, color: "var(--fs-gray-500)", lineHeight: 1.5 }}>
-            {mode === 'login' ? 'Sign in to manage your listings and saved aircraft' : 'Join FlightSales to buy and sell aircraft across Australia'}
+            {mode === 'forgot' ? 'Request a link to choose a new password.' : mode === 'login' ? 'Sign in to manage your listings and saved aircraft' : registerSuccess ? 'Confirm your email to continue to FlightSales.' : 'Join FlightSales to buy and sell aircraft across Australia'}
           </p>
         </div>
 
         <div className="fs-detail-specs" style={{ boxShadow: "var(--fs-shadow-lg)", padding: "32px", borderRadius: "var(--fs-radius)", background: "white" }}>
-          {/* Google Auth */}
+          {mode !== 'forgot' && !registerSuccess && !(mode === 'register' && accountType === 'business') && <>
           <button 
             onClick={handleGoogleAuth}
             disabled={loading}
@@ -172,8 +188,9 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
             <div style={{ position: "absolute", left: 0, right: 0, top: "50%", height: 1, background: "var(--fs-gray-200)" }} />
           </div>
 
+          </>}
           {error && (
-            <div className="fs-form-error" style={{ 
+            <div role="alert" className="fs-form-error" style={{
               padding: "12px 16px", 
               background: "#fef2f2", 
               borderRadius: "var(--fs-radius-sm)", 
@@ -217,6 +234,13 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
                 </>
               )}
             </form>
+          ) : registerSuccess ? (
+            <div role="status" style={{ lineHeight: 1.55 }}>
+              <p>Check the inbox and spam folder for <strong>{email}</strong>. Open the confirmation link to finish signing up.</p>
+              <button type="button" className="fs-btn-outline" onClick={() => { setRegisterSuccess(false); setError(null); }}>
+                Change email
+              </button>
+            </div>
           ) : (
           <form onSubmit={handleEmailAuth}>
             {mode === 'register' && (
@@ -410,6 +434,7 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
             <button 
               onClick={() => {
                 setMode(mode === 'login' ? 'register' : 'login');
+                setRegisterSuccess(false);
                 setError(null);
                 setPassword('');
               }}
@@ -436,18 +461,10 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
           {mode === 'register' && !registerSuccess && (
             <p style={{ fontSize: 12, textAlign: "center", marginTop: 20, color: "var(--fs-ink-3)", lineHeight: 1.6, padding: "0 16px" }}>
               By creating an account, you agree to our <a href="/terms">Terms of Service</a> and <a href="/privacy">Privacy Policy</a>.
-              <br />Dealer accounts require verification before listings go live.
+              <br />Business listings require ABN verification. Public dealer badges require admin approval.
             </p>
           )}
         </div>
-
-        {registerSuccess && (
-          <div style={{ marginTop: 24, padding: "20px", background: "#d1fae5", borderRadius: "var(--fs-radius)", textAlign: "center" }}>
-            <div style={{ fontSize: 24, marginBottom: 8 }}>✉️</div>
-            <p style={{ fontSize: 14, fontWeight: 600, color: "#065f46", marginBottom: 4 }}>Check your email!</p>
-            <p style={{ fontSize: 13, color: "#065f46" }}>We've sent a confirmation link to <strong>{email}</strong>. Click it to activate your account.</p>
-          </div>
-        )}
 
         {/* Demo Access — dev/preview only. process.env.NODE_ENV is statically
             replaced at build time, so this entire block (including the
@@ -457,7 +474,7 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
           <div style={{ marginTop: 32, padding: "24px", background: "var(--fs-gray-50)", borderRadius: "var(--fs-radius)", border: "1px dashed var(--fs-gray-300)" }}>
             <p style={{ fontSize: 13, fontWeight: 600, color: "var(--fs-gray-700)", marginBottom: 12, textAlign: "center" }}>Demo Access (dev only)</p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {['private', 'dealer', 'admin'].map(role => (
+              {['private', 'business', 'dealer', 'admin'].map(role => (
                 <button
                   key={role}
                   onClick={() => loginDemo(role)}
