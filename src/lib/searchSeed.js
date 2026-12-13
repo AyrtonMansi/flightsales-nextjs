@@ -2,6 +2,9 @@ import { initialFilters } from './filterReducer';
 
 // Both hero controls and natural-language search enter the same filter model.
 export function searchSeed(parsed = {}, base = initialFilters) {
+  // An empty parser field carries no intent to clear a manual constraint.
+  parsed = Object.fromEntries(Object.entries(parsed).filter(([key, v]) =>
+    key === 'query' || (v !== '' && v !== false && v != null)));
   const next = {
     ...base,
     search: parsed.query ?? base.search,

@@ -18,6 +18,7 @@ const STATE_PATTERNS = [
 ];
 
 const MAKE_PATTERNS = [
+  [/\bbell\b/, 'Bell'],
   [/\b(cessna|182|172|152|206)\b/, 'Cessna'],
   [/\b(cirrus|sr22|sr20)\b/, 'Cirrus'],
   [/\b(piper|pa-28|pa28|archer|warrior)\b/, 'Piper'],
@@ -69,77 +70,56 @@ function detectCategory(q) {
   return '';
 }
 
-function detectPrice(q) {
-  const underK = q.match(/(?:under|less than|below|up to|max|maximum)\s*\$?(\d+)\s*k/i);
-  const underM = q.match(/(?:under|less than|below|up to|max|maximum)\s*\$?(\d+(?:\.\d+)?)\s*m/i);
-  const overK = q.match(/(?:over|more than|above|at least|min|minimum)\s*\$?(\d+)\s*k/i);
-  const overM = q.match(/(?:over|more than|above|at least|min|minimum)\s*\$?(\d+(?:\.\d+)?)\s*m/i);
-
-  let minPrice = '';
-  let maxPrice = '';
-  if (underK) maxPrice = String(parseInt(underK[1], 10) * 1000);
-  else if (underM) maxPrice = String(Math.round(parseFloat(underM[1]) * 1_000_000));
-  if (overK) minPrice = String(parseInt(overK[1], 10) * 1000);
-  else if (overM) minPrice = String(Math.round(parseFloat(overM[1]) * 1_000_000));
-
-  // Range — only consider if no explicit under/over prefix was matched (those win).
-  if (!underK && !underM && !overK && !overM) {
-    const range = q.match(/\$?(\d+(?:\.\d+)?)\s*k?\s*(?:to|-|)\s*\$?(\d+(?:\.\d+)?)\s*(k|m)?/i);
-    if (range) {
-      let min = parseFloat(range[1]);
-      let max = parseFloat(range[2]);
-      const suffix = (range[3] || '').toLowerCase();
-      if (suffix === 'k' || (min < 100 && !suffix)) { min *= 1000; max *= 1000; }
-      else if (suffix === 'm' || min > 100) { min *= 1_000_000; max *= 1_000_000; }
-      else { min *= 1000; max *= 1000; }
-      minPrice = String(Math.round(min));
-      maxPrice = String(Math.round(max));
-    }
-  }
-
-  // Relative — only fill the gap they don't override.
-  if (/\b(cheap|budget|affordable|inexpensive)\b/.test(q) && !maxPrice) maxPrice = '300000';
-  else if (/\b(expensive|luxury|premium|high.end)\b/.test(q) && !minPrice) minPrice = '1000000';
-
-  return { minPrice, maxPrice };
-}
-
-function detectHours(q) {
-  const under = q.match(/(?:under|less than|below|max|maximum)\s*(\d+)\s*(?:hours?|hrs?|ttaf)/i);
-  if (under) return under[1];
-  if (/\b(low hours?|low.time)\b/i.test(q)) return '1000';
-  return '';
-}
+// Consume recognised constraints before looking for model numbers. An
+// amount needs currency context. Never split the digits of a model or year.
+const money = (number, suffix) => Math.round(Number(number.replaceAll(',', '')) *
+  ({k: 1000, m: 1000000}[suffix?.toLowerCase()] || 1)).toString();
 
 export function parseAiQuery(query) {
-  const q = (query || '').toLowerCase().trim();
-  const filters = {
-    cat: '',
-    make: '',
-    state: '',
-    minPrice: '',
-    maxPrice: '',
-    maxHours: '',
-    ifrOnly: false,
-    glassOnly: false,
-    cond: '',
-    query,
+  const f = { cat: '', make: '', state: '', minPrice: '', maxPrice: '',
+    maxHours: '', ifrOnly: false, glassOnly: false, cond: '', query };
+  if (!query?.trim()) return f;
+  let rest = query.trim();
+  const consume = (pattern, match) => {
+    rest = rest.replace(pattern, (...args) => { match(...args); return ' '; });
   };
-
+  consume(/\b(?:under|less than|below|up to|max(?:imum)?)\s*(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|ttaf)\b/i,
+    (_, h) => { f.maxHours = h; });
+  consume(/\blow[- ](?:hours?|time)\b/i, () => { f.maxHours ||= '1000'; });
+  consume(/(?:^|\s)(\$?)([\d,]+(?:\.\d+)?)\s*([km]?)\s*(?:to|[-–])\s*(\$?)([\d,]+(?:\.\d+)?)\s*([km]?)\b/i,
+    (all, a, lo, x, b, hi, y) => {
+      if (!a && !b && !x && !y && (+lo < 10000 || +hi < 10000)) return;
+      f.minPrice = money(lo, x || (a ? '' : y));
+      f.maxPrice = money(hi, y || (b ? '' : x));
+    });
+  consume(/\b(under|less than|below|up to|max(?:imum)?|over|more than|above|at least|min(?:imum)?)\s*(\$?)([\d,]+(?:\.\d+)?)\s*([km]?)\b/gi,
+    (_, direction, dollar, n, suffix) => {
+      if (!dollar && !suffix && +n.replaceAll(',', '') < 10000) return;
+      const key = /^(over|more|above|at least|min)/i.test(direction) ? 'minPrice' : 'maxPrice';
+      f[key] = money(n, suffix);
+    });
+  consume(/\b(cheap|budget|affordable|inexpensive)\b/i, () => { f.maxPrice ||= '300000'; });
+  consume(/\b(expensive|luxury|premium|high.end)\b/i, () => { f.minPrice ||= '1000000'; });
   for (const [pattern, value] of STATE_PATTERNS) {
-    if (pattern.test(q)) { filters.state = value; break; }
+    if (pattern.test(rest.toLowerCase())) {
+      f.state = value;
+      rest = rest.replace(new RegExp(pattern.source, 'i'), ' ');
+      break;
+    }
   }
+  consume(/\b(?:ifr|instrument)\b/i, () => { f.ifrOnly = true; });
+  consume(/\b(?:glass(?: cockpit| panel)?|g1000|garmin)\b/i, () => { f.glassOnly = true; });
+  consume(/\bnew\b/i, () => { f.cond = 'New'; });
+  consume(/\b(?:pre-owned|used|second.hand)\b/i, () => { f.cond = 'Pre-Owned'; });
+  const q = rest.toLowerCase();
   for (const [pattern, value] of MAKE_PATTERNS) {
-    if (pattern.test(q)) { filters.make = value; break; }
+    if (pattern.test(q)) { f.make = value; break; }
   }
-  filters.cat = detectCategory(q);
-  Object.assign(filters, detectPrice(q));
-  filters.maxHours = detectHours(q);
-  if (/\bifr|instrument\b/i.test(q)) filters.ifrOnly = true;
-  if (/\bglass|g1000|garmin\b/i.test(q)) filters.glassOnly = true;
-  // "new" but not "news" — common false positive.
-  if (/\bnew\b/i.test(q) && !/\bnews\b/i.test(q)) filters.cond = 'New';
-  if (/\b(pre-owned|used|second.hand)\b/i.test(q)) filters.cond = 'Pre-Owned';
-
-  return filters;
+  f.cat = f.make === 'Bell' && !EXPLICIT_CATEGORY.test(q) ? 'Helicopter' : detectCategory(q);
+  if (/\bultralight\b/.test(q)) f.cat = 'Ultralight';
+  if (f.make) rest = rest.replace(new RegExp('\\b' + f.make + '\\b', 'i'), ' ');
+  f.query = rest.replace(new RegExp(EXPLICIT_CATEGORY.source, 'ig'), ' ')
+    .replace(/\b(?:in|near|with|and|from|for sale|aircraft|plane|australia|piston|equipped)\b/ig, ' ')
+    .replace(/\s+/g, ' ').trim();
+  return f;
 }

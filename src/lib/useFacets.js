@@ -103,7 +103,7 @@ export function listingMatches(listing, filters, excludeField) {
   // TBO remaining % — same derived-percentage rule as the post-fetch
   // client-side filter in hooks/aircraft.js (no raw column for it).
   if (filters.tboPctMin) {
-    if (!listing.eng_tbo || !listing.eng_hours) return false;
+    if (!(listing.eng_tbo > 0) || listing.eng_hours == null) return false;
     const remaining = ((listing.eng_tbo - listing.eng_hours) / listing.eng_tbo) * 100;
     if (remaining < Number(filters.tboPctMin)) return false;
   }

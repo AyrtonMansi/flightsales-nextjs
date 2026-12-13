@@ -19,6 +19,7 @@ import { searchSeed } from '../../lib/searchSeed';
 import { listingPath } from '../../lib/routes';
 import { formatDate } from '../../lib/format';
 import { useRotatingPlaceholder, AI_SEARCH_EXAMPLES } from '../../lib/useRotatingPlaceholder';
+import { track } from '../../lib/analytics';
 import { parseAiQuery } from '../../lib/parseAiQuery';
 import { formatPriceFull } from '../../lib/format';
 
@@ -193,6 +194,7 @@ function HomeContent({ data, loading = false }) {
   // renders them.
   const goToResults = (filters) => {
     const qs = filtersToSearchParams(searchSeed(filters)).toString();
+    track('search_submit', { source: 'home' });
     router.push(qs ? `/buy?${qs}` : '/buy');
   };
 
@@ -236,12 +238,16 @@ function HomeContent({ data, loading = false }) {
   const handleAiSearch = (query) => {
     const trimmed = query.trim();
     if (!trimmed) return;
-    const filters = parseAiQuery(trimmed);
+    const parsed = parseAiQuery(trimmed);
+    const controls = manualFilters();
+    const filters = { ...parsed, ...Object.fromEntries(Object.entries(controls).filter(([, v]) => v)) };
+    if (controls.priceFrom) filters.minPrice = controls.priceFrom;
+    if (controls.priceTo) filters.maxPrice = controls.priceTo;
     saveRecentSearch({ label: trimmed, filters });
     goToResults(filters);
   };
 
-  const handleManualSearch = () => {
+  const manualFilters = () => {
     let stateCode = '';
     let countryCode = '';
     if (typeof searchState === 'string') {
@@ -249,7 +255,11 @@ function HomeContent({ data, loading = false }) {
       else if (searchState.startsWith('country:')) countryCode = searchState.slice(8);
       else if (searchState) stateCode = searchState;
     }
-    const filters = { cat: searchCat, make: searchMake, state: stateCode, country: countryCode, yearFrom, yearTo, priceFrom, priceTo, query: '' };
+    return { cat: searchCat, make: searchMake, state: stateCode, country: countryCode, yearFrom, yearTo, priceFrom, priceTo, query: '' };
+  };
+  const handleManualSearch = () => {
+    const filters = manualFilters();
+    const { state: stateCode, country: countryCode } = filters;
     saveRecentSearch({
       label: buildManualSearchLabel({ cat: searchCat, make: searchMake, state: cleanText(stateCode), country: cleanText(countryCode), yearFrom, yearTo, priceFrom, priceTo }),
       filters,

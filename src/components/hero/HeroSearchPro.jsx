@@ -110,7 +110,6 @@ export default function HeroSearchPro({ model }) {
           placeholder={rotatingPlaceholder}
           value={aiQuery}
           onChange={(e) => setAiQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onAiSearch(e.target.value); } }}
           aria-label="AI search — describe the aircraft you're looking for"
         />
         <kbd className="fs-h-kbd" aria-hidden="true">⌘K</kbd>

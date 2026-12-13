@@ -94,7 +94,7 @@ export function applyAircraftFilters(query, f = {}) {
 export function filterByTboRemaining(rows, tboPctMin) {
   const minPct = Number(tboPctMin);
   if (!Number.isFinite(minPct) || minPct <= 0) return rows;
-  return rows.filter((r) => r.eng_tbo && r.eng_hours && ((r.eng_tbo - r.eng_hours) / r.eng_tbo) * 100 >= minPct);
+  return rows.filter((r) => r.eng_tbo > 0 && r.eng_hours != null && ((r.eng_tbo - r.eng_hours) / r.eng_tbo) * 100 >= minPct);
 }
 
 export async function searchAircraft(client, filters = {}) {
