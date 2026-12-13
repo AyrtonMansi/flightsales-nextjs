@@ -7,7 +7,8 @@ import ListingCard from '../ListingCard';
 import EnquiryModal from '../EnquiryModal';
 import QuickLookModal from '../QuickLookModal';
 import { useAircraft } from '../../lib/hooks/aircraft';
-import { useRotatingPlaceholder, AI_SEARCH_EXAMPLES } from '../../lib/useRotatingPlaceholder';
+import { useAircraftCatalogue } from '../../lib/aircraftCatalogue';
+import { useFacets } from '../../lib/useFacets';
 import { parseAiQuery } from '../../lib/parseAiQuery';
 import CardSkeleton from '../CardSkeleton';
 import MobileFilterSheet from '../MobileFilterSheet';
@@ -39,7 +40,7 @@ function readPage(params) {
 // `landing` (optional) is a search landing page definition from
 // lib/landing.js — same experience, pre-filtered, with its own heading and
 // URL while the visitor has not changed the filters.
-const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null, landing = null }) => {
+const BuyPage = ({ initialQuery = '', initialData = null, landing = null }) => {
   const router = useRouter();
   const { user, savedIds, onSave, openListing } = useApp();
   const initialParams = useMemo(() => new URLSearchParams(initialQuery), [initialQuery]);
@@ -58,6 +59,8 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   const [draft, setDraft] = useState(null);
   const [preview, setPreview] = useState(null);
   const state = preview ?? committed;
+  const catalogue = useAircraftCatalogue();
+  const facets = useFacets(state);
   const aiQuery = draft ?? state.search;
   useEffect(() => {
     if (draft === null) return;
@@ -74,7 +77,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
     }
     commit(action);
   };
-  const rotatingPlaceholder = useRotatingPlaceholder(AI_SEARCH_EXAMPLES);
+  const searchRef = useRef(null);
   const resultsRef = useRef(null);
 
   const filterSignature = filtersToSearchParams(state).toString();
@@ -112,12 +115,14 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   const [serverResult] = useState(() => (initialData ? { key: searchKey(queryFilters), ...initialData } : null));
   const { aircraft, loading, total, error, refetch } = useAircraft(queryFilters, serverResult);
 
-  const handleAiSearch = (query) => {
-    if (!query.trim()) return;
-    commit({ type: 'HYDRATE', payload: searchSeed(parseAiQuery(query), committed) });
-    setDraft(null);
-    setPreview(null);
-    track('search_submit', { source: 'buy_ai', len: query.trim().length });
+  const runSearch = () => {
+    // Keep the whole phrase editable. Committing only the leftover text
+    // would turn "Cessna 182 in QLD" into "182" as soon as Enter is pressed.
+    if (draft !== null) setPreview(searchSeed(parseAiQuery(draft), committed));
+    if (resultsRef.current?.getBoundingClientRect().top < 0) {
+      resultsRef.current.scrollIntoView({ block: 'start' });
+    }
+    if (aiQuery.trim()) track('search_submit', { source: 'buy_ai', len: aiQuery.trim().length });
   };
 
   useEffect(()=>{
@@ -159,84 +164,89 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   })();
 
   const heading = onLanding ? landing.heading : 'Aircraft for sale';
-  const subheading = onLanding
-    ? landing.intro
-    : (catalogueTotal > 0 ? `${catalogueTotal.toLocaleString('en-AU')} active listings` : 'Browse active dealer and private listings');
+  const filterCount = activeFilterCount - (state.search ? 1 : 0);
+
+  const openFilters = () => {
+    // A tap can precede the live search debounce. Start the sheet from
+    // exactly what is in the field, even on a quick tap after typing.
+    if (draft !== null) setPreview(searchSeed(parseAiQuery(draft), committed));
+    setSideOpen(true);
+  };
 
   return (
     <>
       {onLanding && <Trail items={landing.crumbs} />}
       <div className="fs-container">
         <div className="fs-buy-shell">
-          <aside className={`fs-buy-sidebar${sideOpen ? ' open' : ''}`} aria-label="Filters">
+          <aside className="fs-buy-sidebar" aria-label="Filters">
             <div className="fs-buy-sidebar-inner">
-              <FilterColumn state={state} dispatch={dispatch} total={resultTotal} user={user} />
+              <FilterColumn state={state} dispatch={dispatch} catalogue={catalogue} facets={facets} />
             </div>
           </aside>
 
           <div className="fs-buy-main">
-            <header className="fs-buy-head">
-              <h1>{heading}</h1>
-              <p>{subheading}</p>
+            <header className="fs-buy-head" ref={resultsRef}>
+              <div className="fs-buy-title">
+                <h1>{heading}</h1>
+                <span className="fs-results-count" role="status" aria-atomic="true">
+                  {error ? null : loading ? 'Searching…' : (
+                    <>{resultTotal.toLocaleString('en-AU')} {resultTotal === 1 ? 'result' : 'results'}</>
+                  )}
+                </span>
+              </div>
+              {onLanding && <p>{landing.intro}</p>}
             </header>
 
             <div className="fs-buy-main-search">
-              <div className="fs-buy-search-input-wrap">
-                <button type="button" className="fs-buy-search-icon" aria-label="Run smart search"
-                  title="Run smart search" onClick={() => handleAiSearch(aiQuery)}>
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M15 4V2" /><path d="M15 16v-2" /><path d="M8 9h2" /><path d="M20 9h2" /><path d="M17.8 11.8 19 13" /><path d="M15 9h.01" /><path d="M17.8 6.2 19 5" /><path d="M3 21l9-9" /><path d="M12.2 6.2 11 5" />
-                  </svg>
-                </button>
+              <form role="search" className="fs-buy-search-input-wrap" onSubmit={event => {
+                event.preventDefault();
+                runSearch();
+              }}>
+                <svg className="fs-buy-search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M15 9h.01M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5" />
+                </svg>
                 <input
+                  ref={searchRef}
                   className="fs-search-inline-input"
-                  placeholder={rotatingPlaceholder || 'Search make, model or aircraft'}
+                  placeholder="Try “Cessna 182 in QLD”"
                   value={aiQuery}
                   maxLength={240}
                   onChange={e => setDraft(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleAiSearch(e.target.value); }}
                   aria-label="Search aircraft"
                   enterKeyHint="search"
                 />
-                {aiQuery ? (
+                {aiQuery && (
                   <button type="button" onClick={() => {
                     setDraft(null);
                     setPreview(null);
                     commit({ type: 'SET', field: 'search', value: '' });
+                    searchRef.current?.focus();
                   }} className="fs-buy-search-clear" aria-label="Clear search">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    {Icons.x}
                   </button>
-                ) : <span className="fs-buy-search-hint">↵ Search</span>}
-              </div>
-              <button type="button" className="fs-mobile-filter-btn" onClick={() => setSideOpen(!sideOpen)} aria-expanded={sideOpen}>
-                {Icons.filter} Filters{activeFilterCount > 0 ? ` · ${activeFilterCount}` : ''}
+                )}
+                <button type="submit" className="fs-buy-submit" aria-label="Run smart search">
+                  {Icons.search}<span>Search</span>
+                </button>
+              </form>
+              <button type="button" className="fs-mobile-filter-btn" onClick={openFilters} aria-haspopup="dialog" aria-expanded={sideOpen}>
+                {Icons.filter} Filters{filterCount > 0 && <span>{filterCount}</span>}
               </button>
+              <div className="fs-results-sort">
+                <label className="fs-results-sort-label" htmlFor="aircraft-sort">Sort by</label>
+                <select id="aircraft-sort" className="fs-sort-select" value={state.sortBy} onChange={e => {
+                  dispatch({ type: 'SET', field: 'sortBy', value: e.target.value });
+                  track('sort_change', { sort: e.target.value });
+                }}>
+                  <option value="newest">Newest first</option>
+                  <option value="price-asc">Price: low to high</option>
+                  <option value="price-desc">Price: high to low</option>
+                  <option value="hours-low">Hours: low to high</option>
+                </select>
+              </div>
             </div>
 
             <ActiveFilterChips state={state} dispatch={dispatch} onClearAll={() => { track('filter_reset', { via: 'chips', count: activeFilterCount }); dispatch({ type: 'RESET' }); }} />
-
-            <div className="fs-buy-main-toolbar" ref={resultsRef}>
-              <span className="fs-results-count" aria-live="polite">
-                {loading ? <span className="fs-results-searching">Searching…</span> : (
-                  <>
-                    <strong>{resultTotal.toLocaleString('en-AU')}</strong>
-                    <span>aircraft</span>
-                    {aiQuery && <em>for “{aiQuery}”</em>}
-                  </>
-                )}
-              </span>
-              {resultTotal > 0 && (
-                <div className="fs-results-sort">
-                  <label className="fs-results-sort-label" htmlFor="aircraft-sort">Sort by</label>
-                  <select id="aircraft-sort" className="fs-sort-select" value={state.sortBy} onChange={e => { dispatch({ type: 'SET', field: 'sortBy', value: e.target.value }); track('sort_change', { sort: e.target.value }); }}>
-                    <option value="newest">Newest first</option>
-                    <option value="price-asc">Price: low to high</option>
-                    <option value="price-desc">Price: high to low</option>
-                    <option value="hours-low">Hours: low to high</option>
-                  </select>
-                </div>
-              )}
-            </div>
 
             {error ? (
               <div role="alert" className="fs-inline-error">
@@ -295,7 +305,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
         </div>
       </div>
 
-      <MobileFilterSheet open={sideOpen} onClose={() => setSideOpen(false)} state={state} dispatch={dispatch} total={resultTotal} user={user} />
+      <MobileFilterSheet catalogue={catalogue} open={sideOpen} onClose={() => setSideOpen(false)} state={state} dispatch={dispatch} />
       {quickLook && <QuickLookModal listing={quickLook} onSave={onSave} saved={savedIds.has(quickLook.id)} onClose={() => setQuickLook(null)} onViewFull={() => { openListing(quickLook); setQuickLook(null); }} onEnquire={() => { setEnquireFor(quickLook); setQuickLook(null); }} />}
       {enquireFor && <EnquiryModal listing={enquireFor} onClose={() => setEnquireFor(null)} user={user} />}
     </>

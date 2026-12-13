@@ -2,7 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { initialFilters, searchParamsToFilters, toQueryFilters } from '../filterReducer';
 import { SEARCH_PAGE_SIZE } from '../aircraftQuery';
-import { searchListings, countActiveListings } from './listings';
+import { searchListings } from './listings';
 
 // Next hands a route its query as an object; the search code speaks
 // URLSearchParams. Repeated keys keep their first value.
@@ -29,14 +29,11 @@ export const loadSearch = cache(async (queryString) => {
   const params = new URLSearchParams(queryString);
   const state = searchParamsToFilters(params, initialFilters);
   const page = pageFromQuery(queryString);
-  const [initialData, catalogueTotal] = await Promise.all([
-    searchListings({
-      ...toQueryFilters(state),
-      search: state.search || undefined,
-      page,
-      pageSize: SEARCH_PAGE_SIZE,
-    }),
-    countActiveListings(),
-  ]);
-  return { state, page, initialData, catalogueTotal };
+  const initialData = await searchListings({
+    ...toQueryFilters(state),
+    search: state.search || undefined,
+    page,
+    pageSize: SEARCH_PAGE_SIZE,
+  });
+  return { state, page, initialData };
 });

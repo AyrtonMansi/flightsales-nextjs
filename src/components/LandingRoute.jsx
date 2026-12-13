@@ -36,7 +36,7 @@ export default async function LandingRoute({ landing, searchParams }) {
   if (!landing) notFound();
   const page = pageFromQuery(toQueryString(await searchParams));
   const queryString = withPage(landing, page);
-  const { initialData, catalogueTotal } = await loadSearch(queryString);
+  const { initialData } = await loadSearch(queryString);
   // Only what the client needs — the definition also carries catalogue rows.
   const view = {
     kind: landing.kind,
@@ -64,7 +64,6 @@ export default async function LandingRoute({ landing, searchParams }) {
         key={`${landing.path}?${queryString}`}
         initialQuery={queryString}
         initialData={initialData}
-        catalogueTotal={catalogueTotal}
         landing={view}
       />
     </>

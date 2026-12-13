@@ -36,13 +36,10 @@
 .fs-not-found-actions { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 
 /* ---------- Search results ---------- */
-.fs-buy-head { margin: 4px 0 16px; }
+.fs-buy-head { margin: 4px 0 8px; scroll-margin-top: 90px; }
+.fs-buy-title { display: flex; align-items: baseline; gap: 4px 16px; flex-wrap: wrap; }
 .fs-buy-head h1 { font-size: clamp(24px, 2.6vw, 32px); line-height: 1.15; letter-spacing: -0.025em; font-weight: 700; margin: 0; color: var(--fs-ink); }
 .fs-buy-head p { margin: 6px 0 0; font-size: 14px; line-height: 1.55; color: var(--fs-ink-3); max-width: 70ch; }
-.fs-results-count { gap: 5px; }
-.fs-results-count strong { font-weight: 700; color: var(--fs-ink); font-variant-numeric: tabular-nums; }
-.fs-results-count em { font-style: normal; color: var(--fs-ink-3); }
-.fs-results-searching { color: var(--fs-ink-3); }
 .fs-inline-error { display: grid; gap: 8px; justify-items: start; padding: 22px 24px; border: 1px solid #f0c9c2; border-radius: var(--fs-radius-lg); background: #fdf5f3; color: var(--fs-ink-2); font-size: 14px; }
 .fs-inline-error strong { font-size: 15px; color: var(--fs-ink); }
 .fs-inline-error .fs-btn { margin-top: 6px; }

@@ -43,7 +43,7 @@ export default async function Page({ searchParams }) {
     const qs = filtersToSearchParams(state).toString();
     redirect(qs ? '/buy?' + qs : '/buy');
   }
-  const { initialData, catalogueTotal, page } = await loadSearch(queryString);
+  const { initialData, page } = await loadSearch(queryString);
   const crumbs = [{ href: '/', label: 'Home' }, { label: 'Aircraft for sale' }];
   return (
     <>
@@ -62,7 +62,6 @@ export default async function Page({ searchParams }) {
         key={queryString}
         initialQuery={queryString}
         initialData={initialData}
-        catalogueTotal={catalogueTotal}
       />
     </>
   );

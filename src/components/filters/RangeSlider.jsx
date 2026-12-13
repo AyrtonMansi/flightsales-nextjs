@@ -14,7 +14,7 @@ import { useCallback } from 'react';
 //   format     — (n) => string for display (e.g. price formatter)
 //   unit       — optional trailing unit if format isn't given
 export default function RangeSlider({
-  min, max, step = 1,
+  min, max, step = 1, label = "value",
   minValue, maxValue,
   onChange,
   format,
@@ -55,7 +55,8 @@ export default function RangeSlider({
           step={step}
           value={lo}
           onChange={handleMin}
-          aria-label="Minimum value"
+          aria-label={'Minimum ' + label}
+          aria-valuetext={fmt(lo)}
         />
         <input
           type="range"
@@ -64,7 +65,8 @@ export default function RangeSlider({
           step={step}
           value={hi}
           onChange={handleMax}
-          aria-label="Maximum value"
+          aria-label={'Maximum ' + label}
+          aria-valuetext={fmt(hi)}
         />
       </div>
       <div className="fs-fc-range-readout">

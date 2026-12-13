@@ -1,30 +1,52 @@
-/* Search results on phones (/buy and the /aircraft/... landing pages).
-   One clear title, one search row and one result toolbar before the
-   inventory. */
+/* The same search controls serve /buy and the curated aircraft pages. */
+@media (max-width: 1000px) {
+  .fs-buy-main-search { gap: 12px; }
+  .fs-results-sort-label {
+    position: absolute; width: 1px; height: 1px;
+    clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+  }
+  .fs-buy-submit { min-width: 44px; padding: 0; }
+  .fs-buy-submit svg { display: block; }
+  .fs-buy-submit span { display: none; }
+}
+
+@media (max-width: 960px) {
+  .fs-mobile-filter-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 0 16px; border-radius: var(--fs-radius);
+    border: 1px solid var(--fs-line-2); background: var(--fs-white);
+    font: 600 14px var(--fs-font); color: var(--fs-ink); cursor: pointer;
+  }
+  .fs-mobile-filter-btn span {
+    min-width: 20px; padding: 0 5px; border-radius: 99px;
+    font-size: 12px; line-height: 20px; color: white; background: var(--fs-ink);
+  }
+  .fs-buy-search-input-wrap:has(.fs-buy-search-clear) .fs-buy-search-icon { display: none; }
+}
 
 @media (max-width: 768px) {
-  /* The mobile "Sell aircraft" shortcut reads as a utility strip here. */
-  .fs-mobile-subbar,
-  .fs-mobile-subbar-link { min-height: 42px; padding-top: 0; padding-bottom: 0; }
-  .fs-mobile-subbar-link { font-size: 13px; }
-
-  /* The page column sits flush with the site container — no second inset. */
   .fs-page-buy .fs-buy-main { padding: 0 0 48px; }
-
-  .fs-buy-head { margin: 10px 0 12px; }
-  .fs-buy-head h1 { font-size: 26px; line-height: 1.1; }
+  .fs-buy-head { margin: 10px 0 6px; }
+  .fs-buy-head h1 { font-size: 25px; line-height: 1.15; }
   .fs-buy-head p { font-size: 13.5px; margin-top: 4px; }
+  .fs-buy-title { justify-content: space-between; column-gap: 8px; }
+  .fs-buy-title .fs-results-count { font-size: 13px; }
 
-  .fs-page-buy .fs-buy-main-search { gap: 10px; margin-bottom: 8px; padding-bottom: 0; }
-  .fs-page-buy .fs-buy-search-input-wrap { flex: 1 1 0; min-width: 0; height: 48px; min-height: 48px; border-radius: 12px; }
-  .fs-page-buy .fs-buy-search-hint { display: none; }
-  .fs-page-buy .fs-search-inline-input { font-size: 16px; min-width: 0; }
-  .fs-page-buy .fs-mobile-filter-btn { flex: 0 0 auto; height: 48px; min-height: 48px; padding: 0 16px; border-radius: 999px; white-space: nowrap; }
-
-  /* Active chips stay actionable without a dead band above the count. */
-  .fs-page-buy .fs-chips { padding-top: 2px; padding-bottom: 8px; gap: 6px; }
-
-  .fs-page-buy .fs-buy-main-toolbar { min-height: 52px; padding: 8px 0 10px; margin-top: 0; margin-bottom: 12px; }
-  .fs-page-buy .fs-buy-main-toolbar + [role="alert"],
-  .fs-page-buy .fs-buy-main-toolbar + .fs-grid { margin-top: 0; }
+  .fs-buy-main-search {
+    top: 64px; flex-wrap: wrap; gap: 10px 6px;
+    padding: 8px 0 14px; justify-content: space-between;
+  }
+  .fs-buy-search-input-wrap { flex-basis: 100%; padding-left: 12px; gap: 6px; }
+  .fs-search-inline-input { font-size: 16px; }
+  .fs-buy-main-search .fs-results-sort { min-width: 0; }
+  .fs-buy-main-search .fs-sort-select { max-width: 100%; }
+  .fs-page-buy .fs-chips { padding: 0 0 12px; gap: 6px; }
+  .fs-chips[data-expanded="false"]:has(.fs-chip-more) .fs-chip-item:nth-child(n+3) { display: none; }
+  .fs-chips .fs-chip-more { display: block; }
+  .fs-chip-more .fs-chip { background: var(--fs-white); font-weight: 600; }
+}
+@media (max-width: 360px) {
+  .fs-buy-search-icon { display: none; }
+  .fs-buy-main-search .fs-mobile-filter-btn { padding: 0 10px; gap: 5px; }
+  .fs-buy-main-search .fs-sort-select { padding-left: 8px; font-size: 13px; }
 }

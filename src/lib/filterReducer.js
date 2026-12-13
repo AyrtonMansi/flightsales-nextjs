@@ -70,7 +70,7 @@ export function filterReducer(state, action) {
 
 export const SECTION_FIELDS = {
   performance: ['cruiseMin', 'rangeMin', 'usefulLoadMin', 'fuelBurnMax', 'mtowMin', 'mtowMax', 'ceilingMin'],
-  engine: ['engineCounts', 'engineTypes', 'engineMakes', 'smohMax', 'tboPctMin'],
+  engine: ['maxHours', 'engineCounts', 'engineTypes', 'engineMakes', 'smohMax', 'tboPctMin'],
   equipment: ['avionicsSuites', 'autopilots', 'ifrOnly', 'glassOnly', 'adsbIn', 'adsbOut', 'synVis', 'deIce', 'airCon', 'pressurised', 'retractable', 'cargoDoor', 'parachute'],
   history: ['damageHistory', 'logbooksComplete', 'hangared', 'ownerMaxCount'],
 };
@@ -95,7 +95,6 @@ export function countActiveTotal(state) {
   n += state.conditions.length > 0 ? 1 : 0;
   if (state.minPrice || state.maxPrice) n++;
   if (state.yearFrom || state.yearTo) n++;
-  if (state.maxHours) n++;
   if (state.dealerOnly) n++;
   if (state.privateOnly) n++;
   if (state.featuredOnly) n++;
