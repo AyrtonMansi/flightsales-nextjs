@@ -7,7 +7,9 @@ import { LISTING_STATUS_LABEL, SELLER_STATUS_ACTIONS } from '../lib/statuses';
 // that has not been approved.
 export default function ListingStatusSelect({ listing, onChange }) {
   const status = listing.status || 'pending';
-  const actions = SELLER_STATUS_ACTIONS[status] || [];
+  if (listing.specs?.photos_pending) return <span>Photos incomplete · Edit to finish</span>;
+  const expired = listing.expires_at && Date.parse(listing.expires_at) <= Date.now();
+  const actions = (SELLER_STATUS_ACTIONS[status] || []).filter(a => !(expired && a.to === 'active'));
   return (
     <select
       className="fs-sort-select"

@@ -11,6 +11,7 @@ export const LISTING_STATUS = {
   PENDING: 'pending',
   ACTIVE: 'active',
   SOLD: 'sold',
+  REJECTED: 'rejected',
   ARCHIVED: 'archived',
 };
 

@@ -1,7 +1,8 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
 import { Icons } from '../Icons';
-import { createListing, uploadImage } from '../../lib/hooks';
+import { submitAircraft } from '../../lib/hooks/listings';
+import { track } from '../../lib/analytics';
 import { MANUFACTURERS, CATEGORIES, STATES, CONDITIONS } from '../../lib/constants';
 import EmailVerifyGate, { isVerified } from '../EmailVerifyGate';
 import PhotoReorder from '../PhotoReorder';
@@ -26,11 +27,23 @@ const SellPage = ({ user, setPage }) => {
   const [submitError, setSubmitError] = useState(null);
   const [uploadedImages, setUploadedImages] = useState([]);
   const [uploadingImages, setUploadingImages] = useState(false);
-  // Hero-crop modal — opens when the user clicks "Crop hero" on the
-  // first uploaded photo. We re-upload the cropped result and swap
-  // it into position 0; original is discarded from the in-memory
-  // state but its storage blob lingers until the listing is created
-  // (cheap; we don't need to garbage-collect aggressively).
+  const [progress, setProgress] = useState('');
+  const [photoError, setPhotoError] = useState('');
+  const files = useRef(new Map());
+  const submission = useRef({});
+  useEffect(() => {
+    const local = files.current;
+    return () => { for (const url of local.keys()) URL.revokeObjectURL(url); };
+  }, []);
+  const preparePreview = file => {
+    const url = URL.createObjectURL(file);
+    files.current.set(url, { file });
+    return url;
+  };
+  const discardPreview = url => {
+    files.current.delete(url);
+    URL.revokeObjectURL(url);
+  };
   const [croppingUrl, setCroppingUrl] = useState(null);
   const fileInputRef = useRef(null);
   // When the user opens the catalogue picker, hide the legacy free-text
@@ -162,7 +175,7 @@ const SellPage = ({ user, setPage }) => {
   };
 
   const handleInputChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    setFormData(prev => ({ ...prev, [field]: value, ...(['manufacturer', 'model'].includes(field) ? { model_slug: '' } : {}) }));
     if (field === 'rego') {
       setLookupError(null);
       setAutoFilled(false);
@@ -185,7 +198,7 @@ const SellPage = ({ user, setPage }) => {
     if (!formData.rego) errors.push('Registration is required');
     if (!formData.condition) errors.push('Condition is required');
     if (!formData.price) errors.push('Price is required');
-    else if (!Number.isFinite(Number(formData.price)) || Number(formData.price) < 0) errors.push('Enter a valid asking price');
+    else if (!Number.isSafeInteger(Number(formData.price)) || Number(formData.price) > 2147483647 || Number(formData.price) < 0) errors.push('Enter a valid asking price');
     if (!formData.state) errors.push('Location is required');
     return errors;
   };
@@ -493,7 +506,7 @@ const SellPage = ({ user, setPage }) => {
                   <input id="sell-ttaf"
                     className="fs-form-input"
                     type="number"
-                    placeholder="Hours"
+                    min="0" step="any" placeholder="Hours"
                     value={formData.ttaf}
                     onChange={e => handleInputChange('ttaf', e.target.value)}
                   />
@@ -503,7 +516,7 @@ const SellPage = ({ user, setPage }) => {
                   <input id="sell-eng_hours"
                     className="fs-form-input"
                     type="number"
-                    placeholder="Hours"
+                    min="0" step="any" placeholder="Hours"
                     value={formData.eng_hours}
                     onChange={e => handleInputChange('eng_hours', e.target.value)}
                   />
@@ -613,17 +626,18 @@ const SellPage = ({ user, setPage }) => {
                           EXIF. Without this step Vercel's 4.5 MB body limit + the
                           Supabase 5 MB-per-file cap would reject typical iPhone
                           shots. */}
+                      <fieldset disabled={submitting} style={{border:0,padding:0,margin:0,minWidth:0}}>
                       <input ref={fileInputRef} type="file" accept="image/*,.heic,.heif" multiple style={{ display: "none" }} onChange={async (e) => {
                         const files = Array.from(e.target.files);
                         if (!files.length) return;
                         setUploadingImages(true);
                         try {
-                          const tempId = `temp-${Date.now()}`;
+                          setPhotoError('');
                           const prepared = await processImages(files);
-                          const urls = await Promise.all(prepared.map(f => uploadImage(f, tempId)));
+                          const urls = prepared.map(preparePreview);
                           setUploadedImages(prev => [...prev, ...urls]);
                         } catch (err) {
-                          setSubmitError('Image upload failed: ' + err.message);
+                          setPhotoError(err.message || 'Could not prepare photos. Please choose them again.');
                         } finally {
                           setUploadingImages(false);
                           // Reset the input so re-selecting the same file fires onChange again.
@@ -639,7 +653,7 @@ const SellPage = ({ user, setPage }) => {
                             <PhotoReorder
                               urls={uploadedImages}
                               onChange={setUploadedImages}
-                              onRemove={(url) => setUploadedImages(prev => prev.filter(u => u !== url))}
+                              onRemove={(url) => { discardPreview(url); setUploadedImages(prev => prev.filter(u => u !== url)); }}
                             />
                             <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, marginTop: 8, flexWrap: 'wrap' }}>
                               <p style={{ fontSize: 11, color: 'var(--fs-ink-3)', margin: 0 }}>
@@ -650,15 +664,15 @@ const SellPage = ({ user, setPage }) => {
                                 className="fs-detail-cta fs-detail-cta-secondary"
                                 style={{ padding: '6px 12px', fontSize: 12, margin: 0 }}
                                 onClick={() => setCroppingUrl(uploadedImages[0])}
-                                disabled={!uploadedImages[0] || uploadingImages}
+                                disabled={!uploadedImages[0] || uploadingImages || submitting}
                               >
                                 Crop hero
                               </button>
                             </div>
                           </div>
                         )}
-                        <button className="fs-detail-cta fs-detail-cta-secondary" style={{ maxWidth: 200, margin: "16px auto 0" }} onClick={() => fileInputRef.current?.click()} disabled={uploadingImages}>
-                          {uploadingImages ? "Uploading..." : `Choose Files${uploadedImages.length > 0 ? ` (${uploadedImages.length} added)` : ''}`}
+                        <button className="fs-detail-cta fs-detail-cta-secondary" style={{ maxWidth: 200, margin: "16px auto 0" }} onClick={() => fileInputRef.current?.click()} disabled={uploadingImages || submitting}>
+                          {uploadingImages ? "Preparing photos…" : `Choose Files${uploadedImages.length > 0 ? ` (${uploadedImages.length} added)` : ''}`}
                         </button>
                       </div>
                       {/* Listing fee summary. Computed from category + price + rego —
@@ -713,15 +727,18 @@ const SellPage = ({ user, setPage }) => {
                           </div>
                         );
                       })()}
+                      </fieldset>
+                      {photoError && <div role="alert">{photoError} <button type="button" onClick={() => setPhotoError('')}>Discard failed selection</button></div>}
+                      {progress && <p role="status">{progress}</p>}
                       {submitError && (
                         <div role="alert" style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--fs-radius-sm)", marginBottom: 12, fontSize: 13, color: "#dc2626" }}>{submitError}</div>
                       )}
                       <div style={{ display: "flex", gap: 12 }}>
-                        <button className="fs-detail-cta fs-detail-cta-secondary" onClick={() => setStep(2)} style={{ flex: 1 }}>Back</button>
+                        <button className="fs-detail-cta fs-detail-cta-secondary" disabled={submitting || uploadingImages} onClick={() => setStep(2)} style={{ flex: 1 }}>Back</button>
                         <button
                           className="fs-form-submit"
                           style={{ flex: 2, marginTop: 0, opacity: submitting ? 0.7 : 1, cursor: submitting ? "not-allowed" : "pointer" }}
-                          disabled={submitting}
+                          disabled={submitting || uploadingImages || !!photoError}
                           onClick={async () => {
                             // P0 — block listing creation until the user
                             // has confirmed their email. Stops spam +
@@ -733,7 +750,7 @@ const SellPage = ({ user, setPage }) => {
                             setSubmitting(true);
                             setSubmitError(null);
                             try {
-                              await createListing({
+                              await submitAircraft({
                                 title: `${formData.year} ${formData.manufacturer} ${formData.model}`.trim(),
                                 manufacturer: formData.manufacturer,
                                 model: formData.model,
@@ -749,13 +766,22 @@ const SellPage = ({ user, setPage }) => {
                                 eng_hours: Number(formData.eng_hours),
                                 avionics: formData.avionics,
                                 description: formData.description,
-                                images: uploadedImages,
-                                specs: { engine: formData.engineType, propeller: formData.propeller },
-                              }, user.id);
+                                engine_type: formData.engineType || null,
+                                mtow: Number(formData.mtow) || null,
+                                specs: { engine: formData.engineType, propeller: formData.propeller,
+                                  seats: Number(formData.seats) || null, mtow_kg: Number(formData.mtow) || null,
+                                  catalogue_slug: formData.model_slug || null },
+                              }, user.id, uploadedImages.map(url => files.current.get(url)), submission.current, setProgress);
+                              track('listing_submitted', { photos: uploadedImages.length > 0 });
                               setSubmitSuccess(true);
                             } catch (err) {
-                              setSubmitError(err.message || 'Failed to submit listing. Please try again.');
+                              track('listing_submit_failed', { stage: submission.current.created ? 'photos' : 'details' });
+                              setSubmitError(submission.current.created
+                                ? 'Your listing is saved. Retry to finish the photos, or complete it in your dashboard.'
+                                : err.code === '23505' ? 'This registration already has a listing. Check your dashboard.'
+                                : 'Could not save your listing. Check your details and try again.');
                             } finally {
+                              setProgress('');
                               setSubmitting(false);
                             }
                           }}
@@ -775,24 +801,13 @@ const SellPage = ({ user, setPage }) => {
       {croppingUrl && (
         <HeroCropper
           srcUrl={croppingUrl}
+          sourceFile={files.current.get(croppingUrl)?.file}
           onClose={() => setCroppingUrl(null)}
           onSave={async (croppedFile) => {
-            // Re-upload the cropped File using the same path scheme
-            // (the original blob stays in storage but is no longer
-            // referenced by listing.images — cheap, no GC needed).
-            const tempId = `temp-${Date.now()}`;
-            try {
-              const url = await uploadImage(croppedFile, tempId);
-              setUploadedImages((prev) => {
-                if (!prev.length) return [url];
-                // Replace the first photo with the cropped version.
-                return [url, ...prev.slice(1)];
-              });
-              setCroppingUrl(null);
-            } catch (err) {
-              setSubmitError('Crop upload failed: ' + err.message);
-              setCroppingUrl(null);
-            }
+            const url = preparePreview(croppedFile);
+            discardPreview(croppingUrl);
+            setUploadedImages(prev => [url, ...prev.slice(1)]);
+            setCroppingUrl(null);
           }}
         />
       )}

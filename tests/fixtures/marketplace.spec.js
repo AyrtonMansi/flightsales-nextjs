@@ -192,3 +192,44 @@ test("verified seller completes all steps and preserves zero engine hours", asyn
     title: "2008 Cessna 182",
   });
 });
+
+test('photos are local until submit, retry resumes on the same owned row',async ({page})=>{
+  const {fillAircraftDetails,fillAircraftSpecs}=await import('./seller-journey.mjs');
+  await page.addInitScript(s=>localStorage.setItem('sb-127-auth-token', JSON.stringify(s)),fixtureSession());
+  let creates=0,uploads=0,saved,initial;
+  await page.route('**/rest/v1/aircraft*',r=>{
+    const req=r.request();
+    if(req.method()==='POST'){
+      creates++;initial=req.postDataJSON();
+      return r.fulfill({json:{...initial,id:listingId}});
+    }
+    if(req.method()==='PATCH'){
+      saved=req.postDataJSON();
+      return r.fulfill({json:{...saved,id:listingId}});
+    }
+    return r.continue();
+  });
+  await page.route('**/storage/v1/object/aircraft-images/**',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({status:200});
+    expect(r.request().url()).toContain('/aircraft-images/'+listingId+'/');
+    uploads++;
+    return uploads===2?r.fulfill({status:400,json:{message:'Fixture upload failure'}}):r.fulfill({json:{Key:'stored'}});
+  });
+  await page.goto('/sell');
+  await fillAircraftDetails(page);await fillAircraftSpecs(page);
+  const buffer=Buffer.from(await page.evaluate(()=>document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]),'base64');
+  await page.locator('input[type=file]').setInputFiles(['a.jpg','b.jpg'].map(name=>({name,mimeType:'image/jpeg',buffer})));
+  await expect(page.locator('.fs-photo-tile')).toHaveCount(2);
+  expect(uploads).toBe(0);
+  const submit=page.getByRole('button',{name:'Submit Listing for Review'});
+  await submit.click();
+  await expect(page.getByText(/Retry to finish/)).toBeVisible();
+  expect(initial.specs.photos_pending).toBe(true);
+  await submit.click();
+  await expect(page.getByText('Listing Submitted!')).toBeVisible();
+  expect(creates).toBe(1);
+  expect(uploads).toBe(3);
+  expect(saved.specs.photos_pending).toBe(false);
+  expect(saved.images).toHaveLength(2);
+  expect(saved.images[0]).not.toBe(saved.images[1]);
+});

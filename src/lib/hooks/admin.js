@@ -25,7 +25,7 @@ export function useAdminListings() {
         .order('created_at', { ascending: false })
         .limit(2000);
       if (err) throw err;
-      setListings(data || []);
+      setListings((data || []).filter(l=>!l.specs?.photos_pending));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -47,13 +47,10 @@ export function useAdminListings() {
   };
 
   const updateStatus = async (id, status) => {
-    // Map old status strings to new server actions. 'pending' must map to
-    // 'unpublish' (not the catch-all below) — 'restore' sets status back to
-    // 'active', which is the opposite of what callers asking for 'pending'
-    // (Unpublish, bulk Archive) actually want.
     const action =
       status === 'active'  ? 'approve' :
-      status === 'sold'    ? 'archive' :
+      status === 'sold'    ? 'sold' :
+      status === 'archived' ? 'archive' :
       status === 'pending' ? 'unpublish' :
       'restore';
     const data = await callAdmin(action, id);

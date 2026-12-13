@@ -87,7 +87,7 @@ export async function updateListing(id, patch) {
 
 export async function uploadImage(file, listingId) {
   const ext = file.name.split('.').pop();
-  const path = `${listingId}/${Date.now()}.${ext}`;
+  const path = `${listingId}/${crypto.randomUUID()}.${ext}`;
 
   const { data, error } = await supabase.storage
     .from('aircraft-images')
@@ -100,4 +100,46 @@ export async function uploadImage(file, listingId) {
     .getPublicUrl(data.path);
 
   return publicUrl;
+}
+
+// Keep an id across retries, even if the first response is lost after commit.
+export async function submitAircraft(content, userId, photos, attempt, progress) {
+  attempt.id ||= crypto.randomUUID();
+  const specs = { ...content.specs, photos_pending: photos.length > 0 };
+  const payload = { ...content, id: attempt.id, specs };
+  if (!attempt.created) {
+    progress('Saving listing…');
+    try {
+      let row;
+      try {
+        row = await createListing(payload, userId);
+      } catch (err) {
+        // The bundled catalogue can contain models absent from aircraft_models.
+        if (err.code !== '23503' || !content.model_slug) throw err;
+        row = await createListing({ ...payload, model_slug: null }, userId);
+      }
+      attempt.id = row.id;
+      attempt.modelSlug = row.model_slug;
+    } catch (err) {
+      if (err.code !== '23505') throw err;
+      const { data } = await supabase.from('aircraft').select('id,model_slug,specs')
+        .eq('id', attempt.id).eq('user_id', userId).eq('status','pending').maybeSingle();
+      if (!data) throw err;
+      if (!data.specs?.photos_pending) return;
+      attempt.modelSlug = data.model_slug;
+    }
+    attempt.created = true;
+    if (!photos.length) return;
+  }
+  const images = [];
+  for (const photo of photos) {
+    progress('Uploading photo ' + (images.length + 1) + ' of ' + photos.length);
+    photo.uploaded ||= await uploadImage(photo.file, attempt.id);
+    images.push(photo.uploaded);
+  }
+  progress('Submitting for review…');
+  await updateListing(attempt.id, {
+    ...content, model_slug: attempt.modelSlug || null, images,
+    specs: { ...specs, photos_pending: false },
+  });
 }

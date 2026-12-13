@@ -22,7 +22,7 @@ import { cropImage } from '../../lib/imageProcessing';
 
 const ASPECT = 3 / 2;
 
-export default function HeroCropper({ srcUrl, onClose, onSave }) {
+export default function HeroCropper({ srcUrl, sourceFile, onClose, onSave }) {
   const dialogRef = useRef(null);
   useDialog({ open: true, onClose, containerRef: dialogRef });
 
@@ -41,10 +41,6 @@ export default function HeroCropper({ srcUrl, onClose, onSave }) {
     setSaving(true);
     setError(null);
     try {
-      // Fetch the source as a Blob → File so cropImage can re-encode.
-      const res = await fetch(srcUrl);
-      const blob = await res.blob();
-      const sourceFile = new File([blob], 'source.jpg', { type: blob.type || 'image/jpeg' });
       const cropped = await cropImage(sourceFile, croppedPixels);
       await onSave(cropped);
     } catch (err) {

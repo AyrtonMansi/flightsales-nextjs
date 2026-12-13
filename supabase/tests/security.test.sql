@@ -107,6 +107,8 @@ INSERT INTO public.news_articles (title, excerpt, category, date, published) VAL
   ('Published story', 'x', 'News', CURRENT_DATE, true),
   ('Draft story',     'x', 'News', CURRENT_DATE, false);
 
+GRANT USAGE ON SCHEMA storage TO authenticated;
+GRANT INSERT, SELECT ON storage.objects TO authenticated;
 -- From here on the session is PostgREST's login role, as in production.
 SET SESSION AUTHORIZATION authenticator;
 
@@ -208,6 +210,30 @@ SELECT t.as('admin');
 SELECT t.expect_count('admin sees pending listings', 1, 'SELECT 1 FROM public.aircraft');
 SELECT t.expect('admin browser session cannot publish directly (must use the audited API)', 'none',
   $$UPDATE public.aircraft SET status = 'active' WHERE id = 'c0000000-0000-0000-0000-000000000001'$$);
+
+SELECT t.as('bob');
+SELECT t.expect('no upload outside own inventory', 'error', $$INSERT INTO storage.objects(bucket_id,name) VALUES ('aircraft-images','c0000000-0000-0000-0000-000000000001/photo.jpg')$$);
+SELECT t.as('alice');
+SELECT t.expect('seller can upload after initial insert', 'ok', $$INSERT INTO storage.objects(bucket_id,name) VALUES ('aircraft-images','c0000000-0000-0000-0000-000000000001/photo.jpg')$$);
+SELECT t.expect('decimal hours and staged photos', 'ok', $$UPDATE aircraft SET ttaf=12.3,eng_hours=0.5,eng_tbo=1800.5,specs='{"photos_pending":true}' WHERE user_id=auth.uid()$$);
+SELECT t.expect_count('fractional hours preserved',1,'SELECT FROM aircraft WHERE ttaf=12.3 AND eng_hours=0.5 AND eng_tbo=1800.5');
+SELECT t.as('admin');
+SELECT t.expect('RPC requires service role', 'error', $$SELECT fs_moderate_listing(auth.uid(),'c0000000-0000-0000-0000-000000000001','approve')$$);
+SELECT t.as('service');
+SELECT t.expect('unfinished upload cannot be approved', 'error', $$UPDATE aircraft SET status='active'$$);
+SELECT t.as('alice');
+SELECT t.expect('finish photo upload', 'ok', $$UPDATE aircraft SET specs='{"photos_pending":false}' WHERE user_id=auth.uid()$$);
+SELECT t.as('service');
+SELECT t.expect('audited rejection', 'ok', $$SELECT fs_moderate_listing(t.id('admin'),'c0000000-0000-0000-0000-000000000001','reject','Check hours')$$);
+SELECT t.expect_count('rejection leaves moderation',1,$$SELECT FROM aircraft WHERE status='rejected' AND rejection_reason='Check hours'$$);
+SELECT t.expect_count('seller notified',1,$$SELECT FROM notifications WHERE type='listing.rejected' AND user_id=t.id('alice')$$);
+SELECT t.expect_count('rejection recorded once',1,$$SELECT FROM admin_audit WHERE action='listing.reject' AND admin_id=t.id('admin')$$);
+SELECT t.as('alice');
+SELECT t.expect('resubmit for review','ok',$$UPDATE aircraft SET status='pending' WHERE user_id=auth.uid()$$);
+SELECT t.expect_count('resubmission cleared reason',1,$$SELECT FROM aircraft WHERE status='pending' AND rejection_reason IS NULL$$);
+SELECT t.as('service');
+SELECT t.expect('approve resubmitted aircraft','ok',$$SELECT fs_moderate_listing(t.id('admin'),'c0000000-0000-0000-0000-000000000001','approve')$$);
+SELECT t.expect('prevent stale concurrent rejection','error',$$SELECT fs_moderate_listing(t.id('admin'),'c0000000-0000-0000-0000-000000000001','reject','Stale')$$);
 
 -- Moderation happens through /api/admin/listings with the service role.
 SELECT t.as('service');

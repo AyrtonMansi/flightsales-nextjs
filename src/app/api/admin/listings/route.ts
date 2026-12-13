@@ -5,16 +5,17 @@
 // policy didn't restrict the target column (e.g. status flip).
 //
 // Body: { id, action, ...params }
-//   action: 'approve' | 'reject' | 'unpublish' | 'feature' | 'unfeature' | 'archive' | 'restore'
+//   action: 'approve' | 'reject' | 'unpublish' | 'feature' | 'unfeature' | 'archive' | 'sold' | 'restore'
 //   reason: required when action === 'reject'
 
 import { NextResponse, type NextRequest } from 'next/server';
+import { sendEmail } from '../../../../lib/email';
 import { requireAdmin, audit } from '../../../../lib/requireAdmin';
 
 export const runtime = 'nodejs';
 
-type Action = 'approve' | 'reject' | 'unpublish' | 'feature' | 'unfeature' | 'archive' | 'restore';
-const ACTIONS = new Set<Action>(['approve', 'reject', 'unpublish', 'feature', 'unfeature', 'archive', 'restore']);
+type Action = 'approve' | 'reject' | 'unpublish' | 'feature' | 'unfeature' | 'archive' | 'sold' | 'restore';
+const ACTIONS = new Set<Action>(['approve', 'reject', 'unpublish', 'feature', 'unfeature', 'archive', 'sold', 'restore']);
 
 export async function POST(req: NextRequest) {
   const auth = await requireAdmin(req);
@@ -30,39 +31,51 @@ export async function POST(req: NextRequest) {
   if (!action || !ACTIONS.has(action as Action)) {
     return NextResponse.json({ ok: false, error: 'invalid_action' }, { status: 400 });
   }
-  if (action === 'reject' && !reason?.trim()) {
+  if (action === 'reject' && (typeof reason !== 'string' || !reason.trim())) {
     return NextResponse.json({ ok: false, error: 'reason_required' }, { status: 400 });
   }
 
-  // Fetch the row before so we can audit + return to the caller.
+  const {data: updated, error: rpcError} = await auth.adminC.rpc('fs_moderate_listing', {
+    actor: auth.user!.id, item: id, operation: action, reason: reason?.trim() || null,
+  });
+  if (!rpcError) {
+    await emailSeller(auth.adminC, updated, action);
+    return NextResponse.json({ok:true, listing:updated});
+  }
+  // Only use the previous schema during the code-first rollout.
+  if (rpcError.code !== 'PGRST202') {
+    return NextResponse.json({ok:false,error:'Review could not be applied. Refresh the queue.'}, {status:409});
+  }
   const { data: before } = await auth.adminC
     .from('aircraft')
-    .select('id, status, featured, rejection_reason, title, user_id')
+    .select('id, status, featured, rejection_reason, title, user_id, specs')
     .eq('id', id)
     .maybeSingle();
   if (!before) {
     return NextResponse.json({ ok: false, error: 'not_found' }, { status: 404 });
   }
 
+  if (before.specs?.photos_pending) return NextResponse.json({ok:false,error:'photos_incomplete'}, {status:409});
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   switch (action as Action) {
     case 'approve':    patch.status = 'active';  patch.rejection_reason = null; break;
-    case 'reject':     patch.status = 'pending'; patch.rejection_reason = reason!.trim(); break;
+    case 'reject':     patch.status = 'rejected'; patch.rejection_reason = reason!.trim(); break;
     // Admin pulling an already-live listing offline — distinct from
     // 'reject' (which is for the initial-review queue and requires a
     // reason sent to the seller). Doesn't touch rejection_reason.
     case 'unpublish':  patch.status = 'pending'; break;
     case 'feature':    patch.featured = true; break;
     case 'unfeature':  patch.featured = false; break;
-    case 'archive':    patch.status = 'sold'; break;
+    case 'archive':    patch.status = 'archived'; break;
+    case 'sold':       patch.status = 'sold'; break;
     case 'restore':    patch.status = 'active'; break;
   }
 
   const { data: after, error } = await auth.adminC
     .from('aircraft')
-    .update(patch)
+    .update(patch).eq('status',before.status)
     .eq('id', id)
-    .select('id, status, featured, rejection_reason, title, user_id')
+    .select('id, status, featured, rejection_reason, title, user_id, specs')
     .single();
 
   if (error || !after) {
@@ -71,5 +84,17 @@ export async function POST(req: NextRequest) {
 
   await audit(auth.adminC, auth.user?.id ?? null, `listing.${action}`, 'aircraft', id, before, after);
 
+  if (after.user_id) await auth.adminC.from('notifications').insert({
+    user_id:after.user_id,type:'system',title:after.title,body:after.rejection_reason || after.status,link:'/dashboard'
+  });
+  await emailSeller(auth.adminC,after,action);
   return NextResponse.json({ ok: true, listing: after });
+}
+
+async function emailSeller(db: import('@supabase/supabase-js').SupabaseClient,
+  row: {id:string; user_id:string; title:string; rejection_reason:string|null}, action:string) {
+  if (!row.user_id || !['approve','reject'].includes(action)) return;
+  const {data} = await db.from('profiles').select('email').eq('id',row.user_id).maybeSingle();
+  if (data?.email) await sendEmail({to:data.email, template:action==='approve'?'listing.approved':'listing.rejected',
+    vars:{aircraftId:row.id,aircraftTitle:row.title,reason:row.rejection_reason}, replyTo:undefined});
 }

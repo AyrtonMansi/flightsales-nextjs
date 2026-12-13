@@ -7,21 +7,12 @@ import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
 import ConfirmDialog from '../ConfirmDialog';
 import ListingDetailDrawer from '../ListingDetailDrawer';
-import { authedFetch } from '../../../lib/authedFetch';
-
-// Status filter options for the listings tab. "Pending" is the most common
-// admin landing state — defaults there to surface what needs review.
-//
-// "Rejected" is NOT a distinct DB status — the aircraft schema CHECK only
-// allows active/sold/pending. A rejected listing is one that admin sent back
-// to the seller with a rejection_reason, leaving status='pending'. We surface
-// these via the rejection_reason-IS-NOT-NULL filter so admin can see what's
-// in the resubmit loop.
 const STATUS_OPTIONS = (counts) => [
   { value: 'pending', label: 'Pending', count: counts.pending },
   { value: 'active', label: 'Active', count: counts.active },
   { value: 'rejected', label: 'Sent back', count: counts.rejected },
   { value: 'sold', label: 'Sold', count: counts.sold },
+  { value: 'archived', label: 'Archived', count: counts.archived },
   { value: 'all', label: 'All', count: counts.total },
 ];
 
@@ -36,29 +27,17 @@ export default function ListingsTab() {
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null); // { kind, ids, ... }
 
-  // Status counts power the toolbar pill badges. "Sent back" =
-  // status='pending' AND rejection_reason set (admin previously rejected
-  // and sent to seller with a reason). Pure "pending" = no rejection
-  // reason yet (fresh submission awaiting first review).
   const counts = useMemo(() => ({
-    pending: listings.filter(l => l.status === 'pending' && !l.rejection_reason).length,
+    pending: listings.filter(l => l.status === 'pending').length,
     active: listings.filter(l => l.status === 'active').length,
-    rejected: listings.filter(l => l.status === 'pending' && l.rejection_reason).length,
+    rejected: listings.filter(l => l.status === 'rejected').length,
     sold: listings.filter(l => l.status === 'sold').length,
+    archived: listings.filter(l => l.status === 'archived').length,
     total: listings.length,
   }), [listings]);
 
-  // Apply status filter pre-search/sort. 'rejected' is a derived filter
-  // (status='pending' + rejection_reason set), all others map 1:1 to the
-  // status column.
   const filteredByStatus = useMemo(() => {
     if (statusFilter === 'all') return listings;
-    if (statusFilter === 'rejected') {
-      return listings.filter(l => l.status === 'pending' && l.rejection_reason);
-    }
-    if (statusFilter === 'pending') {
-      return listings.filter(l => l.status === 'pending' && !l.rejection_reason);
-    }
     return listings.filter(l => (l.status || 'pending') === statusFilter);
   }, [listings, statusFilter]);
 
@@ -90,28 +69,10 @@ export default function ListingsTab() {
     catch (err) { showToast(err?.message ? `Failed: ${err.message}` : 'Failed'); }
   };
 
-  // Fires email + in-app notification AFTER a status mutation succeeds.
-  // Listing object lookup is already in `listings` state — no refetch.
-  const notify = async (event, id, extras = {}) => {
-    const l = listings.find(x => x.id === id);
-    if (!l) return;
-    try {
-      await authedFetch('/api/admin/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event,
-          targetUserId: l.user_id,
-          vars: { aircraftTitle: l.title || 'your listing', aircraftId: l.id, ...extras },
-        }),
-      });
-    } catch {}
-  };
-
-  const handleApprove = wrap(async (id) => { await updateStatus(id, 'active'); await notify('listing.approved', id); }, 'Listing approved');
+  const handleApprove = wrap(async (id) => { await updateStatus(id, 'active');  }, 'Listing approved');
   const handleUnpublish = wrap(async (id) => updateStatus(id, 'pending'), 'Listing unpublished');
   const handleMarkSold = wrap(async (id) => updateStatus(id, 'sold'), 'Marked sold');
-  const handleReject = wrap(async (id, reason) => { await rejectListing(id, reason); await notify('listing.rejected', id, { reason }); }, 'Listing rejected');
+  const handleReject = wrap(async (id, reason) => { await rejectListing(id, reason);  }, 'Listing rejected');
   const handleToggleFeatured = wrap(async (id, featured) => setFeatured(id, featured), 'Featured updated');
 
   const handleBulk = async (newStatus) => {
@@ -248,7 +209,7 @@ export default function ListingsTab() {
           confirm?.kind === 'unpublish' ? 'The listing will no longer appear publicly. The seller can resubmit.' :
           confirm?.kind === 'sold' ? 'Marks the listing as sold; it stays visible with a sold badge.' :
           confirm?.kind === 'bulkApprove' ? 'All selected listings will be set to active.' :
-          confirm?.kind === 'bulkArchive' ? 'All selected listings will be archived (status: pending).' :
+          confirm?.kind === 'bulkArchive' ? 'All selected listings will be archived.' :
           ''
         }
         confirmLabel={
@@ -261,7 +222,7 @@ export default function ListingsTab() {
           if (confirm.kind === 'unpublish') { await handleUnpublish(confirm.id); setOpenListing(null); }
           else if (confirm.kind === 'sold') { await handleMarkSold(confirm.id); setOpenListing(null); }
           else if (confirm.kind === 'bulkApprove') await handleBulk('active');
-          else if (confirm.kind === 'bulkArchive') await handleBulk('pending');
+          else if (confirm.kind === 'bulkArchive') await handleBulk('archived');
         }}
       />
     </>
