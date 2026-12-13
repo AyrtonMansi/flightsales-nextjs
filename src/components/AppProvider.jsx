@@ -63,7 +63,7 @@ export default function AppProvider({ children, footer = null }) {
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get('tab');
     if (DASHBOARD_TABS.includes(tab)) setDashboardTab(tab);
-  }, []);
+  }, [pathname]);
 
   // Close the mobile drawer whenever the route changes.
   useEffect(() => { setMobileOpen(false); }, [pathname]);
@@ -174,8 +174,12 @@ export default function AppProvider({ children, footer = null }) {
 
   const onSave = useCallback(async (id) => {
     if (!authUser) { setToast('Sign in to save aircraft'); return; }
-    const isSaved = await toggleSave(id);
-    setToast(isSaved ? 'Added to watchlist' : 'Removed from watchlist');
+    try {
+      const isSaved = await toggleSave(id);
+      if (isSaved !== null) setToast(isSaved ? 'Added to watchlist' : 'Removed from watchlist');
+    } catch {
+      setToast('Could not update your watchlist. Please try again.');
+    }
   }, [authUser, toggleSave]);
 
   const value = useMemo(() => ({
@@ -199,7 +203,7 @@ export default function AppProvider({ children, footer = null }) {
 
   const toastNode = toast && (
     <div role="status" aria-live="polite" className="fs-toast">
-      {Icons.check} {toast}
+      {toast}
     </div>
   );
 

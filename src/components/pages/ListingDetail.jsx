@@ -247,7 +247,7 @@ const ListingDetail = ({ listing, similar = [], crumbs = [] }) => {
       )}
 
       {showEnquiry && <EnquiryModal listing={l} onClose={() => setShowEnquiry(false)} user={user} />}
-      {showReport && <ReportListingModal listing={l} onClose={() => setShowReport(false)} />}
+      {showReport && <ReportListingModal aircraftId={l.id} onClose={() => setShowReport(false)} />}
     </>
   );
 };

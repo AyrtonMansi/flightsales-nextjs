@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
 import { Icons } from './Icons';
+import { formError } from '../lib/formError';
 import Turnstile from './Turnstile';
 import { formatPriceFull } from '../lib/format';
 import { useDialog } from '../lib/useDialog';
@@ -13,6 +14,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState(null);
   const [formData, setFormData] = useState({
     name: user?.full_name || '',
@@ -32,7 +34,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
           </div>
           <h2 id="fs-enquiry-sent-title" style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Enquiry Sent</h2>
           <p style={{ fontSize: 14, color: "var(--fs-gray-500)", marginBottom: 24 }}>
-            Your enquiry about the {listing.title} has been sent to the seller. The seller can reply using the contact details you provided.
+            Your enquiry about the {listing.title} has been recorded in the seller’s inbox. The seller can reply using the contact details you provided.
           </p>
           <button data-autofocus className="fs-detail-cta fs-detail-cta-primary" style={{ maxWidth: 200, margin: "0 auto" }} onClick={onClose}>Done</button>
         </div>
@@ -54,7 +56,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
         <div className="fs-modal-body">
               <div className="fs-form-group">
                 <label className="fs-form-label" htmlFor="enquiry-name">Full Name *</label>
-                <input id="enquiry-name"
+                <input id="enquiry-name" required autoComplete="name" maxLength={120}
                   className="fs-form-input"
                   placeholder="John Smith"
                   value={formData.name}
@@ -64,7 +66,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
               <div className="fs-grid-2">
                 <div className="fs-form-group">
                   <label className="fs-form-label" htmlFor="enquiry-email">Email *</label>
-                  <input id="enquiry-email"
+                  <input id="enquiry-email" required autoComplete="email" maxLength={254}
                     className="fs-form-input"
                     type="email"
                     placeholder="john@email.com"
@@ -74,7 +76,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 </div>
                 <div className="fs-form-group">
                   <label className="fs-form-label" htmlFor="enquiry-phone">Phone (optional)</label>
-                  <input id="enquiry-phone"
+                  <input id="enquiry-phone" autoComplete="tel" maxLength={60}
                     className="fs-form-input"
                     type="tel"
                     placeholder="04XX XXX XXX"
@@ -97,8 +99,8 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 </select>
               </div>
               <div className="fs-form-group">
-                <label className="fs-form-label" htmlFor="enquiry-message">Message</label>
-                <textarea id="enquiry-message"
+                <label className="fs-form-label" htmlFor="enquiry-message">Message *</label>
+                <textarea id="enquiry-message" required maxLength={4000}
                   className="fs-form-textarea"
                   placeholder="I'm interested in this aircraft. Is it available for viewing?"
                   value={formData.message}
@@ -107,7 +109,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 />
               </div>
               <div style={{ marginBottom: 12 }}>
-                <Turnstile onToken={setTurnstileToken} action="enquiry" />
+                <Turnstile key={attempt} onToken={setTurnstileToken} action="enquiry" />
               </div>
               {sendError && (
                 <div role="alert" style={{ padding: "10px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "var(--fs-radius-sm)", marginBottom: 12, fontSize: 13, color: "#dc2626" }}>
@@ -119,7 +121,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 disabled={sending}
                 style={{ opacity: sending ? 0.7 : 1, cursor: sending ? "not-allowed" : "pointer" }}
                 onClick={async () => {
-                  if (!formData.name || !formData.email || !formData.message) {
+                  if (!formData.name.trim() || !formData.email.trim() || !formData.message.trim()) {
                     setSendError("Please fill in your name, email, and message.");
                     return;
                   }
@@ -149,9 +151,11 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to send enquiry.');
                     setSent(true);
                     requestAnimationFrame(() => dialogRef.current?.querySelector('[data-autofocus]')?.focus());
-                    track('enquiry_submit', { id: listing.id, finance: !!formData.financeStatus });
+                    track('enquiry_submit', { source: 'listing' });
                   } catch (err) {
-                    setSendError(err.message || "Failed to send enquiry. Please try again.");
+                    setSendError(formError(err.message));
+                    setTurnstileToken(null);
+                    setAttempt(previous => previous + 1);
                   } finally {
                     setSending(false);
                   }

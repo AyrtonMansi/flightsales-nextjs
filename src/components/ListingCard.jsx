@@ -48,7 +48,7 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook, priority = false }) 
 
       <div className="fs-card-body fs-card-body-refined">
         {eyebrow && <div className="fs-card-eyebrow">{eyebrow}</div>}
-        <h2 className="fs-card-title"><Link href={listingPath(listing)} className="fs-card-title-link">{listing.title}</Link></h2>
+        <h2 className="fs-card-title"><Link prefetch={false} href={listingPath(listing)} className="fs-card-title-link">{listing.title}</Link></h2>
         <div className="fs-card-price">{formatPriceFull(listing.price)}</div>
 
         {(hasTT || hasSMOH) && (

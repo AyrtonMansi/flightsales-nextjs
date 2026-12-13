@@ -166,9 +166,12 @@
   .fs-listing-bar > div { display: grid; min-width: 0; }
   .fs-listing-bar span { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--fs-ink-4); }
   .fs-listing-bar strong { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .fs-listing-bar .fs-detail-cta { flex: 0 0 auto; min-height: 46px; padding-left: 26px; padding-right: 26px; }
+  .fs-listing-bar .fs-detail-cta { width: auto; margin: 0; flex: 0 0 auto; min-height: 46px; padding-left: 26px; padding-right: 26px; }
 }
 @media (max-width: 640px) {
+  .fs-listing-bar { padding-inline: 14px; gap: 8px; }
+  .fs-listing-bar .fs-detail-cta { padding-inline: 16px; }
+  .fs-listing-bar strong { font-size: clamp(14px, 4.5vw, 18px); overflow-wrap: anywhere; }
   .fs-listing-gallery { margin-left: -20px; margin-right: -20px; }
   .fs-listing-gallery .fs-aircraft-photo { border-radius: 0; }
   .fs-photo-thumbs { padding-left: 20px; padding-right: 20px; }
@@ -310,3 +313,10 @@ a.fs-mnav-item { text-decoration: none; }
   flex-shrink: 0;
 }
 
+
+@media (max-width: 960px) {
+  body:has(.fs-listing-bar) .fs-compare-bar { bottom: calc(82px + env(safe-area-inset-bottom)); }
+  body:has(.fs-compare-bar) .fs-listing { padding-bottom: 180px; }
+  .fs-listing-bar span { letter-spacing: .02em; }
+  .fs-chip, .fs-card-compare { min-height: 40px; }
+}

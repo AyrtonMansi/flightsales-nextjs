@@ -92,7 +92,7 @@ export default function AircraftImage({
         ) : (
           fallback
         )}
-        {isJustListed(listing) && <span className="fs-photo-new">New</span>}
+        {isHero && isJustListed(listing) && <span className="fs-photo-new">New</span>}
         {showGallery && images.length > 1 && (
           <>
             <button

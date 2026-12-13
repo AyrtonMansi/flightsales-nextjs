@@ -22,6 +22,7 @@ import {
 } from '../../lib/filterReducer';
 import { SEARCH_PAGE_SIZE, searchKey } from '../../lib/aircraftQuery';
 import { searchSeed } from '../../lib/searchSeed';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 
 const PAGE_SIZE = SEARCH_PAGE_SIZE;
@@ -40,6 +41,7 @@ function readPage(params) {
 // lib/landing.js — same experience, pre-filtered, with its own heading and
 // URL while the visitor has not changed the filters.
 const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null, landing = null }) => {
+  const router = useRouter();
   const { user, savedIds, onSave, openListing } = useApp();
   const initialParams = useMemo(() => new URLSearchParams(initialQuery), [initialQuery]);
 
@@ -52,7 +54,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
   const [sideOpen, setSideOpen] = useState(false);
   const [quickLook, setQuickLook] = useState(null);
   const [enquireFor, setEnquireFor] = useState(null);
-  const [aiQuery, setAiQuery] = useState(landing ? '' : (initialParams.get('q') || ''));
+  const aiQuery = state.search;
   const rotatingPlaceholder = useRotatingPlaceholder(AI_SEARCH_EXAMPLES);
   const resultsRef = useRef(null);
 
@@ -68,11 +70,12 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
       const qs = params.toString();
       const url = `${onLanding ? landing.path : '/buy'}${qs ? `?${qs}` : ''}`;
       if (url !== window.location.pathname + window.location.search) {
-        window.history.replaceState(window.history.state, '', url);
+        if (landing && !onLanding) router.replace(url, { scroll: false });
+        else window.history.replaceState(null, '', url);
       }
     }, 350);
     return () => clearTimeout(t);
-  }, [filterSignature, resultPage, onLanding, landing]);
+  }, [filterSignature, resultPage, onLanding, landing, router]);
 
   // A changed filter starts again from page one. Skip the first run so a
   // deep link to ?page=3 is honoured.
@@ -100,8 +103,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
 
   const handleAiSearch = (query) => {
     if (!query.trim()) return;
-    dispatch({ type: 'HYDRATE', payload: searchSeed(parseAiQuery(query)) });
-    setAiQuery(query);
+    dispatch({ type: 'HYDRATE', payload: searchSeed(parseAiQuery(query), state) });
     track('search_submit', { source: 'buy_ai', len: query.trim().length });
   };
 
@@ -149,7 +151,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
 
   return (
     <>
-      {landing && <Trail items={landing.crumbs} />}
+      {onLanding && <Trail items={landing.crumbs} />}
       <div className="fs-container">
         <div className="fs-buy-shell">
           <aside className={`fs-buy-sidebar${sideOpen ? ' open' : ''}`} aria-label="Filters">
@@ -181,7 +183,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
                   enterKeyHint="search"
                 />
                 {state.search ? (
-                  <button type="button" onClick={() => { dispatch({ type: 'SET', field: 'search', value: '' }); setAiQuery(''); }} className="fs-buy-search-clear" aria-label="Clear search">
+                  <button type="button" onClick={() => { dispatch({ type: 'SET', field: 'search', value: '' }); }} className="fs-buy-search-clear" aria-label="Clear search">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                   </button>
                 ) : <span className="fs-buy-search-hint">↵ Search</span>}
@@ -230,8 +232,8 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
                 description={activeFilterCount ? 'Try widening your price range, removing a feature, or clearing filters.' : 'New inventory will appear here as sellers publish their aircraft. Explore the dealer directory or list your own aircraft.'}
                 searchQuery={aiQuery}
                 activeFilters={activeFilterCount}
-                onClearFilters={() => { dispatch({ type: 'RESET' }); setAiQuery(''); }}
-                onBrowseAll={() => { dispatch({ type: 'RESET' }); setAiQuery(''); }}
+                onClearFilters={() => { dispatch({ type: 'RESET' }); }}
+                onBrowseAll={() => { dispatch({ type: 'RESET' }); }}
               />
             ) : (
               <>
@@ -259,7 +261,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
               </>
             )}
 
-            {landing?.related?.length > 0 && (
+            {onLanding && landing?.related?.length > 0 && (
               <nav className="fs-related-searches" aria-label="Related searches">
                 <h2>Related searches</h2>
                 <ul>
@@ -274,7 +276,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, catalogueTotal = null,
       </div>
 
       <MobileFilterSheet open={sideOpen} onClose={() => setSideOpen(false)} state={state} dispatch={dispatch} total={resultTotal} user={user} />
-      {quickLook && <QuickLookModal listing={quickLook} onClose={() => setQuickLook(null)} onViewFull={() => { openListing(quickLook); setQuickLook(null); }} onEnquire={() => { setEnquireFor(quickLook); setQuickLook(null); }} />}
+      {quickLook && <QuickLookModal listing={quickLook} onSave={onSave} saved={savedIds.has(quickLook.id)} onClose={() => setQuickLook(null)} onViewFull={() => { openListing(quickLook); setQuickLook(null); }} onEnquire={() => { setEnquireFor(quickLook); setQuickLook(null); }} />}
       {enquireFor && <EnquiryModal listing={enquireFor} onClose={() => setEnquireFor(null)} user={user} />}
     </>
   );
