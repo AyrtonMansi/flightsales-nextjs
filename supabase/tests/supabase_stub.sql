@@ -20,6 +20,7 @@ CREATE SCHEMA IF NOT EXISTS storage;
 CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text,
+  email_confirmed_at timestamptz,
   raw_user_meta_data jsonb DEFAULT '{}'
 );
 

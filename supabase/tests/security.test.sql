@@ -69,6 +69,9 @@ GRANT USAGE ON SCHEMA t TO PUBLIC;
 GRANT ALL ON ALL TABLES IN SCHEMA t TO PUBLIC;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA t TO PUBLIC;
 
+-- Existing marketplace checks exercise the post-launch state in the disposable DB.
+SELECT t.expect_count('fresh project starts closed',0,'SELECT FROM public.market_release WHERE is_open');
+UPDATE public.market_release SET is_open=true,first_opened_at=now();
 -- ------------------------------------------------------------------- seed
 -- Sign-ups arrive from the auth service, which connects as its own role.
 SET SESSION AUTHORIZATION supabase_auth_admin;
@@ -408,7 +411,9 @@ RESET SESSION AUTHORIZATION;
 SELECT t.expect_count('profile email follows the auth record', 1,
   $$SELECT 1 FROM public.profiles WHERE id = t.id('alice') AND email = 'alice.new@example.test'$$);
 
+UPDATE public.market_release SET is_open=false,first_opened_at=NULL;
 \ir launch_reservations.test.sql
+\ir launch_control.test.sql
 
 -- ------------------------------------------------------------ structure
 SELECT t.expect_count('every public table has row-level security enabled', 0,
