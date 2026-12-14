@@ -64,13 +64,18 @@ export async function createListing(listingData, userId) {
 // changes don't count; this updates content (title, price, description,
 // photos, specs). Caller's user_id MUST match the row's user_id (or be
 // admin) — RLS enforces.
-export async function updateListing(id, patch) {
-  const { data, error } = await supabase
+export async function updateListing(id, patch, original) {
+  let query = supabase
     .from('aircraft')
     .update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', id)
-    .select()
-    .single();
+    .eq('id', id);
+  // A slow upload must not overwrite another correction or undo a status
+  // change. Avoid comparing timestamps on live listings where views can tick.
+  if (original?.status) query = query.eq('status', original.status);
+  if (original?.updated_at && (original.status === 'rejected' || original.specs?.photos_pending)) {
+    query = query.eq('updated_at', original.updated_at);
+  }
+  const { data, error } = await query.select().single();
   if (error) throw error;
   return data;
 }
