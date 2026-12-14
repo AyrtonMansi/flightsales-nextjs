@@ -162,7 +162,7 @@ SELECT t.expect_count('moderation queue never appears to buyers',0,
   $$SELECT FROM aircraft WHERE id=t.id('reservation')$$);
 
 SELECT t.as('service');
-UPDATE profiles SET abn='00000000004',abn_business_name='Launch test',abn_verified_at=now() WHERE id=t.id('broker');
+UPDATE profiles SET abn='00000000004',abn_business_name='Launch test',abn_verified_at=now(),abn_status='Active' WHERE id=t.id('broker');
 SELECT t.expect('ABN verification permits draft without granting a dealer badge','ok',
   $$SELECT fs_launch_begin(t.id('broker_item'),t.id('broker'),t.launch_payload()||'{"eng_hours":null}',2)$$);
 INSERT INTO storage.objects(bucket_id,name,metadata,user_metadata)

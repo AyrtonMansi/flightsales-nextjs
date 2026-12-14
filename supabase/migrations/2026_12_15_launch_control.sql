@@ -81,6 +81,23 @@ DROP TRIGGER IF EXISTS fs_intake_event_trigger ON public.launch_reservations;
 CREATE TRIGGER fs_intake_event_trigger BEFORE INSERT OR UPDATE ON public.launch_reservations
   FOR EACH ROW EXECUTE FUNCTION public.fs_intake_event();
 
+-- A missing ABN status must never grant eligibility to a linked dealer.
+CREATE OR REPLACE FUNCTION public.fs_launch_check_seller(actor uuid)
+RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE p jsonb;
+BEGIN
+  SELECT to_jsonb(s) INTO p FROM public.profiles s WHERE s.id=actor FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'profile_required'; END IF;
+  IF p->>'suspended_at' IS NOT NULL THEN RAISE EXCEPTION 'account_suspended'; END IF;
+  IF (p->>'account_type'='business' OR p->>'role'='dealer' OR p->>'is_dealer'='true'
+      OR p->>'pending_dealer'='true' OR p->>'dealer_id' IS NOT NULL)
+     AND (p->>'abn_verified_at' IS NULL OR nullif(btrim(p->>'abn'),'') IS NULL
+          OR lower(coalesce(p->>'abn_status','')) <> 'active') THEN
+    RAISE EXCEPTION 'verification_required';
+  END IF;
+  RETURN (p->>'dealer_id')::uuid;
+END $$;
+
 -- Keep the immutable manifest and retry protocol. Only recent failed uploads
 -- occupy a slot. Old private objects remain available for authorised recovery.
 CREATE OR REPLACE FUNCTION public.fs_launch_begin(item uuid, actor uuid, payload jsonb, photos integer)

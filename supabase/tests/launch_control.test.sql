@@ -65,6 +65,19 @@ SELECT t.expect('99 is insufficient even with simulated operator approval','erro
  $$SELECT fs_change_release(t.id('admin'),true,'local rehearsal',(SELECT inventory_snapshot FROM fs_intake_progress),repeat('a',40))$$);
 SELECT fs_intake_manage(t.id('batch100'),t.id('seller'),'confirm');
 SELECT t.expect_count('100 revalidated in disposable fixture',1,$$SELECT FROM fs_intake_progress WHERE qualifying_aircraft=100$$);
+UPDATE profiles SET pending_dealer=true WHERE id=t.id('alice');
+SELECT t.expect('promoted account cannot confirm before verifying as a business','error',
+ $$SELECT fs_intake_manage(t.id('batch1'),t.id('alice'),'confirm')$$);
+SELECT t.expect_count('promotion excludes previously confirmed aircraft',1,$$SELECT FROM fs_intake_progress WHERE qualifying_aircraft=99$$);
+UPDATE profiles SET pending_dealer=false WHERE id=t.id('alice');
+UPDATE launch_reservations SET reviewed_at=now()-interval '31 days' WHERE id=t.id('batch100');
+SELECT t.expect_count('expired review requires new human approval',1,
+ $$SELECT FROM fs_intake_quality WHERE id=t.id('batch100') AND outcome='review_required'$$);
+SELECT t.expect('staff can renew an expired approval','ok',
+ $$SELECT fs_intake_review(t.id('batch100'),t.id('admin'),'approved',NULL,true)$$);
+SELECT t.expect_count('renewal clears previous seller confirmation',1,
+ $$SELECT FROM fs_intake_quality WHERE id=t.id('batch100') AND outcome='reconfirm'$$);
+SELECT fs_intake_manage(t.id('batch100'),t.id('seller'),'confirm');
 SELECT t.expect('100 cannot open without owner decision evidence','error',
  $$SELECT fs_change_release(t.id('admin'),true,NULL,(SELECT inventory_snapshot FROM fs_intake_progress))$$);
 SELECT t.expect('old snapshot blocked','error',$$SELECT fs_change_release(t.id('admin'),true,'local rehearsal','stale')$$);
