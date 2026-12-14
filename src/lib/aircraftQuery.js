@@ -28,7 +28,7 @@ const num = (v) => Number(v);
 const has = (v) => v !== undefined && v !== null && v !== '' && v !== false;
 const list = (v) => (Array.isArray(v) && v.length ? v : null);
 
-export function applyAircraftFilters(query, f = {}) {
+export function applyAircraftFilters(query, f = {}, hasAbn = true) {
   let q = query.eq('status', 'active');
 
   // Single-value forms (dealer pages, similar listings).
@@ -76,7 +76,10 @@ export function applyAircraftFilters(query, f = {}) {
   for (const [column, on] of flags) if (on) q = q.eq(column, true);
 
   if (f.dealerOnly && !f.privateOnly) q = q.not('dealer_id', 'is', null);
-  if (f.privateOnly && !f.dealerOnly) q = q.is('dealer_id', null);
+  if (f.privateOnly && !f.dealerOnly) {
+    q = q.is('dealer_id', null);
+    if (hasAbn) q = q.not('seller_abn_verified', 'is', true);
+  }
 
   const term = sanitizeSearchTerm(f.search);
   if (term) q = q.or(`title.ilike.%${term}%,manufacturer.ilike.%${term}%,model.ilike.%${term}%`);
@@ -107,7 +110,7 @@ export function filterByTboRemaining(rows, tboPctMin) {
 }
 
 export async function searchAircraft(client, filters = {}) {
-  const query = (fields, f) => applyAircraftFilters(client.from('aircraft').select(fields, {count:'exact'}), f);
+  const query = (fields, f) => applyAircraftFilters(client.from('aircraft').select(fields, {count:'exact'}), f, fields.includes('seller_abn_verified'));
   let result = await query(CARD_SELECT,filters);
   // During the code-first rollout an older database can lack either column.
   if (result.error?.code === '42703') {

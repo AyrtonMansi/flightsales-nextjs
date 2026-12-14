@@ -141,7 +141,7 @@ export function listingMatches(listing, filters, excludeField) {
   // shows everything. Every sidebar count went to 0 in that state while
   // the result grid stayed full.
   if (filters.dealerOnly && !filters.privateOnly && !listing.dealer_id) return false;
-  if (filters.privateOnly && !filters.dealerOnly &&  listing.dealer_id) return false;
+  if (filters.privateOnly && !filters.dealerOnly && (listing.dealer_id || listing.seller_abn_verified)) return false;
 
   return true;
 }

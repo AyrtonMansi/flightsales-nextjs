@@ -175,8 +175,29 @@ SELECT t.expect('lost business verification blocks finalisation even after valid
 UPDATE profiles SET abn_verified_at=now() WHERE id=t.id('broker');
 SELECT t.expect('verified business reserves','ok',
   $$SELECT fs_launch_reserve(t.id('broker_item'),t.id('broker'))$$);
-SELECT t.expect('admin approves business before launch handover','ok',
+SELECT t.expect_count('submitted business has one pending application available to staff',1,
+  $$SELECT FROM fs_intake_business WHERE id=t.id('broker_item') AND status='pending' AND application IS NOT NULL$$);
+SELECT t.expect('business approval cannot be bound to another listing','error',
+  $$SELECT fs_intake_review_business(t.id('admin'),t.id('reservation'),(SELECT application FROM fs_intake_business WHERE id=t.id('broker_item')),'approved',true)$$);
+SELECT t.expect('dealer badge requires an explicit separate attestation','error',
+  $$SELECT fs_intake_review_business(t.id('admin'),t.id('broker_item'),(SELECT application FROM fs_intake_business WHERE id=t.id('broker_item')),'approved',false)$$);
+UPDATE profiles SET abn_status='Cancelled' WHERE id=t.id('broker');
+SELECT t.expect('cancelled ABN cannot be approved from a stale admin tab','error',
   $$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('broker') AND status='pending'),true,NULL)$$);
+UPDATE profiles SET abn_status='Active' WHERE id=t.id('broker');
+SELECT t.expect('admin approves business before launch handover','ok',
+  $$SELECT fs_intake_review_business(t.id('admin'),t.id('broker_item'),(SELECT application FROM fs_intake_business WHERE id=t.id('broker_item')),'approved',true)$$);
+SELECT t.expect_count('dealer decision alone leaves the aircraft pending and free',1,
+  $$SELECT FROM launch_reservations WHERE id=t.id('broker_item') AND review_state='pending' AND free_listing$$);
+SELECT t.expect_count('decision removes ABN and application from the intake queue',1,
+  $$SELECT FROM fs_intake_business WHERE id=t.id('broker_item') AND status='approved' AND application IS NULL AND abn IS NULL$$);
+SELECT t.as('anon');
+SELECT t.expect_count('dealer directory remains closed to public visitors',0,$$SELECT FROM dealers$$);
+SELECT t.expect('public cannot access launch business data','error',$$SELECT FROM fs_intake_business$$);
+SELECT t.as('broker');
+SELECT t.expect('business cannot award its own badge via the launch review','error',
+  $$SELECT fs_intake_review_business(t.id('admin'),t.id('broker_item'),t.id('broker'),'approved',true)$$);
+SELECT t.as('service');
 INSERT INTO storage.objects(bucket_id,name,metadata,user_metadata)
   SELECT 'aircraft-images',t.id('broker_item')||'/'||slot||'.jpg',
     '{"mimetype":"image/jpeg","size":2000}',jsonb_build_object('sha256',t.launch_payload()->'photo_hashes'->>slot)

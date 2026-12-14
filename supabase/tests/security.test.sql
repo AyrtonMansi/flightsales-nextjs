@@ -392,7 +392,7 @@ SELECT t.expect_count('only own aircraft in dashboard totals',1,$$SELECT WHERE (
 SELECT t.as('bob');
 SELECT t.expect_count('no expiry queue in the browser',-1,'SELECT FROM expiry_notices');
 SELECT t.as('service');
-SELECT t.expect('business enters review','ok',$$UPDATE profiles SET abn='00000000001',abn_business_name='Synthetic Aviation',abn_verified_at=now() WHERE id=t.id('biz')$$);
+SELECT t.expect('business enters review','ok',$$UPDATE profiles SET abn='00000000001',abn_business_name='Synthetic Aviation',abn_status='Active',abn_verified_at=now() WHERE id=t.id('biz')$$);
 SELECT t.expect_count('ABN does not confer public approval',1,$$SELECT FROM profiles WHERE id=t.id('biz') AND dealer_id IS NULL$$);
 SELECT t.expect('unverified business cannot be approved','error',$$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('bob')),true,NULL)$$);
 SELECT t.expect('admin approves verified business','ok',$$SELECT fs_review_dealer(t.id('admin'),(SELECT id FROM dealer_applications WHERE user_id=t.id('biz')),true,NULL)$$);
