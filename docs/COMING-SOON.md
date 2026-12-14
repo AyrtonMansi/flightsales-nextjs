@@ -16,3 +16,9 @@ The integrated deployment serves the public landing page, seller flow and approv
 Run a local preview with `python3 -m http.server 3150 --bind 127.0.0.1 --directory launch`. Check a rego, manual fallback, fractional and zero hours, photo ordering, edits and draft recovery. Static previews and protected deployments accept sample data only. No submission or dispatch is verified until the authorised service has been tested end to end.
 
 Buyer notifications use a separate [double opt-in](BUYER-ALERTS.md). Keep the private acquisition desk, financial workbook, operational reports, uploaded photos and raw register outside all public directories.
+
+## Business inventory
+
+Before launch, submit one reservation per aircraft, with individual photo checks and publication consent. Staff can check the linked business in the private review and decide the badge separately. ABN-checked businesses without a badge remain eligible to submit. They appear in an unrestricted public search after approval and opening. Neither the private-owner nor the verified-dealer filter includes them.
+
+The marketplace bulk tool remains closed until opening. A business with an active checked ABN can preview authorised CSV rows. A linked dealership can save them as private drafts, then open Inventory and add photos to each. These drafts confer no pre-launch reservation. Check inventory first if a save result is unclear. Do not reimport rows with uncertain matches.

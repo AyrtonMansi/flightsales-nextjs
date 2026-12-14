@@ -1,6 +1,8 @@
 import { requireAdmin } from '@/lib/requireAdmin';
 import { rateLimit } from '@/lib/ratelimit';
 import { createHash } from 'node:crypto';
+import { mailEnabled, sendEmail } from '@/lib/email';
+import { recipient } from '@/lib/launchDelivery';
 
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
 const json=(data,status=200)=>Response.json(data,{status,headers});
@@ -41,13 +43,18 @@ export async function GET(request) {
     ]);
     if (stats.error || queue.error) return missing();
     const ids=queue.data.map(r=>r.id);
-    const quality=ids.length ? await client.from('fs_intake_quality').select('id,outcome').in('id',ids) : {data:[]};
-    if (quality.error) return missing();
+    const [quality,businesses]=await Promise.all([
+      ids.length ? client.from('fs_intake_quality').select('id,outcome').in('id',ids) : {data:[]},
+      ids.length && ['pending','approved'].includes(filter)
+        ? client.from('fs_intake_business').select('id,name,region,status,application,abn').in('id',ids) : {data:[]},
+    ]);
+    if (quality.error || businesses.error) return missing();
+    const byListing=new Map(businesses.data.map(({id,...info})=>[id,info]));
     const outcomes=new Map(quality.data.map(r=>[r.id,r.outcome]));
     const items=queue.data.map(row=>{
       const details={...row.details};
       delete details.photo_hashes;
-      return {...row,details,outcome:outcomes.get(row.id)||filter};
+      return {...row,details,business:byListing.get(row.id),outcome:outcomes.get(row.id)||filter};
     });
     return json({progress:stats.data,count:queue.count,items});
   } catch { return missing(); }
@@ -87,6 +94,30 @@ export async function POST(request) {
         (body.decision==='approved' ? body.attest!==true : typeof body.note!=='string'||body.note.trim().length<5||body.note.length>500)) {
       return json({error:'invalid'},400);
     }
+    if (body.action==='review_business') {
+      if (!uuid.test(body.application)) return json({error:'invalid'},400);
+      const {data,error}=await auth.adminC.rpc('fs_intake_review_business',{
+        reservation:body.id, application:body.application, actor:auth.user.id, decision:body.decision,
+        attest:body.attest===true, note:body.decision==='rejected'?body.note.trim():null,
+      });
+      if (error||data?.status!==body.decision) return json({error:'review_unconfirmed'},409);
+      // The audited decision and in-app notice already committed together.
+      // A mail outage must never prompt the reviewer to repeat that action.
+      let emailed=false;
+      try {
+        if (mailEnabled('LAUNCH_EMAILS_ENABLED')) {
+          const to=await recipient(auth.adminC,data.user_id,'launch');
+          if (to) {
+            const result=await sendEmail({to,template:'launch.business_'+body.decision,
+              vars:{reference:body.id,reason:body.decision==='rejected'?body.note.trim():undefined},
+              deliveryKey:'launch-business-'+body.application});
+            emailed=result?.ok===true && !!result.id;
+          }
+        }
+      } catch { /* Show delivery as unconfirmed, without revealing an address. */ }
+      return json({state:data.status,emailed});
+    }
+    if (body.action!==undefined) return json({error:'invalid'},400);
     const {data,error}=await auth.adminC.rpc('fs_intake_review',{
       item:body.id, actor:auth.user.id, decision:body.decision, attest:body.attest===true,
       note:body.decision==='rejected'?body.note.trim():null,

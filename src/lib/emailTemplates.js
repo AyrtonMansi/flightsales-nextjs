@@ -67,6 +67,11 @@ function launchNotice(reference, subject, message, published = false) {
 }
 
 const TEMPLATES = {
+  'launch.business_approved': v => launchNotice(v.reference, 'FlightSales approved your dealer profile',
+    'Your approved aircraft will show your dealership and verified dealer badge when published. Each listing still needs its own review and your confirmation. Your free listing remains free.'),
+  'launch.business_rejected': v => launchNotice(v.reference, 'An update on your FlightSales dealer profile',
+    'We couldn’t approve the public dealer badge. Reviewer feedback — ' + v.reason +
+    ' Your aircraft listing is reviewed separately and remains free. Reply if you need help with the business details.'),
   'launch.submitted': v => launchNotice(v.reference, 'Your free FlightSales listing is secured',
     'We received your aircraft details and photos for review. Your listing is private. There’s no listing fee and no card is needed. Sign in to check its status, make changes or withdraw it.'),
   'launch.approved': v => launchNotice(v.reference, 'FlightSales approved your aircraft listing',

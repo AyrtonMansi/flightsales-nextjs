@@ -283,6 +283,13 @@
       });
       return;
     }
+    if (user.business && user.dealerStatus) {
+      const badge=document.createElement('p');
+      badge.textContent=user.dealerStatus==='linked' ? 'ABN checked. Your listings are linked to your dealership.' :
+        user.dealerStatus==='pending' ? 'ABN checked. We’ll review your dealer badge separately. You can submit your aircraft now.' :
+        'ABN checked. Your account has no public dealer badge. You can still submit your aircraft or get help with verification.';
+      panel.append(badge);
+    }
     enableWizard();
   }
   const sources = new Set(['plane_sales','aus_flying','light_aircraft','aviation_trader','aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct']);

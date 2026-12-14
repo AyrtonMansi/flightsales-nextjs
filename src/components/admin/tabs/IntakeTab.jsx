@@ -38,6 +38,50 @@ function SellerContact({id}) {
   </div>;
 }
 
+function BusinessReview({item,onChange}) {
+  const [error,setError]=useState('');
+  const [sending,setSending]=useState(false);
+  const b=item.business;
+  if (!b) return null;
+  const pending=b.status==='pending' && b.application;
+  const status={approved:'Approved dealership linked',check:'Verify business status before proceeding',
+    unlinked:'No dealer badge',rejected:'Dealer badge declined',pending:'Dealer badge review pending'};
+  async function decide(event) {
+    event.preventDefault();
+    if (sending) return;
+    const form=new FormData(event.currentTarget);
+    const decision=event.nativeEvent.submitter?.value;
+    const note=String(form.get('feedback')||'').trim();
+    const attest=form.has('verified');
+    if (!decision) return;
+    if (decision==='approved'&&!attest) return setError('Confirm the dealership and seller’s authority first.');
+    if (decision==='rejected'&&note.length<5) return setError('Give a reason for the dealer badge decision.');
+    setSending(true);
+    try {
+      const {res,json}=await authedPostJson(endpoint,{id:item.id,action:'review_business',
+        application:b.application,decision,attest,note:decision==='rejected'?note:''});
+      if (!res.ok||json?.state!==decision) throw new Error();
+      onChange('business',json.emailed);
+    } catch { setError('Could not confirm the dealer decision. Refresh before trying again.'); }
+    finally { setSending(false); }
+  }
+  return <div style={{marginBlock:16,padding:'16px 0',borderBlock:'1px solid #dedede'}}>
+    <strong>{b.name||'Business account'}{b.region?' · '+b.region:''}</strong>
+    <p>{status[b.status]}{pending&&b.abn?' · ABN '+b.abn:''}</p>
+    {pending&&<form onSubmit={decide} onChange={()=>setError('')}>
+      <p style={{marginBlock:12}}>The badge applies to this business across its listings. Review the aircraft separately.</p>
+      <label><input name="verified" type="checkbox"/> I checked the active ABN, business identity and the seller’s authority to represent this dealership.</label>
+      <label style={{display:'block',margin:'12px 0'}}>Reason if declining the badge (visible to seller)
+        <textarea name="feedback" maxLength={500} className="fs-form-input"/></label>
+      {error&&<p role="alert">{error}</p>}
+      <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+        <button className="fs-btn fs-btn-secondary" type="submit" value="approved" disabled={sending}>Approve dealer badge</button>
+        <button className="fs-btn fs-btn-secondary" type="submit" value="rejected" disabled={sending}>Decline badge</button>
+      </div>
+    </form>}
+  </div>;
+}
+
 function Review({item,filter,onChange}) {
   const [photos,setPhotos]=useState(null);
   const [error,setError]=useState('');
@@ -84,12 +128,13 @@ function Review({item,filter,onChange}) {
     setExpanded(e.currentTarget.open);
     if (!e.currentTarget.open) {setPhotos(null);setError('');}
   }}>
-    <summary style={{cursor:'pointer'}}><b>{d.year} {d.manufacturer} {d.model}</b> · {d.rego||'Missing registration'} · {outcomes[item.outcome]||filter}</summary>
+    <summary style={{cursor:'pointer',minHeight:44}}><b>{d.year} {d.manufacturer} {d.model}</b> · {d.rego||'Missing registration'} · {outcomes[item.outcome]||filter}</summary>
     <p>{d.category} · {d.condition} · {d.city}, {d.state} · A${d.price.toLocaleString('en-AU')}</p>
     <p>{d.ttaf} airframe hours · {d.eng_hours??'Unknown'} engine hours</p>
     <p>{d.description}</p>
-    <p>Seller {item.user_id} · Reference {item.id}</p>
+    <p style={{fontSize:13,color:'#535c65',marginBlock:12}}>Seller {item.user_id}<br/>Reference {item.id}</p>
     {expanded&&item.stage==='reserved'&&['pending','approved','rejected'].includes(filter)&&<SellerContact id={item.id}/>}
+    {expanded&&<BusinessReview item={item} onChange={onChange}/>}
     {item.review_note && <p>Changes requested — {item.review_note}</p>}
     {expanded&&canReview&&<form onSubmit={review}>
       {!photos&&!error&&<p role="status">Verifying photos…</p>}
@@ -125,27 +170,35 @@ export default function IntakeTab() {
   },[page,version,filter]);
   const s=data?.progress;
   return <section>
-    <h2>Launch inventory</h2>
+    <h2 style={{marginBottom:8}}>Launch inventory</h2>
     <p>Only reviewed aircraft with a seller confirmation in the past 48 hours count. Opening requires a separate owner decision.</p>
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',margin:'18px 0'}}>
-      <select aria-label="Review status" className="fs-form-input" style={{maxWidth:245}} value={filter} onChange={e=>{setPage(0);setFilter(e.target.value);setNotice('');}}>
+      <select aria-label="Review status" className="fs-form-input" style={{maxWidth:245,flex:'1 1 170px',minHeight:44}} value={filter} onChange={e=>{setPage(0);setFilter(e.target.value);setNotice('');}}>
         <option value="pending">Needs review</option><option value="approved">Approved</option>
         <option value="rejected">Changes requested</option><option value="withdrawn">Withdrawn</option><option value="sold">Sold</option>
       </select>
-      <button type="button" onClick={()=>refresh(v=>v+1)}>Refresh</button>
+      <button type="button" className="fs-btn fs-btn-secondary" style={{minHeight:44,paddingInline:18}} onClick={()=>refresh(v=>v+1)}>Refresh</button>
     </div>
     {notice&&<p role="status">{notice}</p>}
     {!data?<p role="status">Checking inventory…</p>:data.unavailable?<p role="alert">Queue unavailable. Check your signed-in session and refresh.</p>:<>
       <h3>{s.qualifying_aircraft} of 100 aircraft · {s.qualifying_sellers} sellers</h3>
       <p>{s.in_pipeline} in review or approved · {s.conflicts} possible duplicates · {s.awaiting_confirmation} awaiting confirmation</p>
       {s.inventory_snapshot&&<p style={{overflowWrap:'anywhere'}}>Inventory reference {s.inventory_snapshot}</p>}
-      <p>{data.count} in this queue</p>
-      {data.items.map(item=><Review key={item.id} item={item} filter={filter} onChange={decision=>{
-        setNotice(decision==='approved'?'Approved. Seller reconfirmation is required.':'Changes requested.');
-        if (data.items.length===1&&page) setPage(page-1);
+      <p style={{marginBottom:16}}>{data.count?data.count+' in this queue':'No aircraft in this queue.'}</p>
+      {data.items.map(item=><Review key={item.id} item={item} filter={filter} onChange={(decision,emailed)=>{
+        if (decision==='business') {
+          setNotice('Dealer decision recorded. Aircraft review unchanged. '+(emailed?'Email accepted by provider.':'Email unconfirmed. Check delivery before following up.'));
+        } else {
+          setNotice(decision==='approved'?'Approved. Seller reconfirmation is required.':'Changes requested.');
+          if (data.items.length===1&&page) setPage(page-1);
+        }
         refresh(v=>v+1);
       }}/>)}
-      <button disabled={!page} onClick={()=>setPage(page-1)}>Previous</button> · Page {page+1} · <button disabled={data.count<=(page+1)*20} onClick={()=>setPage(page+1)}>Next</button>
+      {(page>0||data.count>20)&&<nav aria-label="Review pages" style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+        <button className="fs-btn fs-btn-secondary" style={{minHeight:44,paddingInline:16}} disabled={!page} onClick={()=>setPage(page-1)}>Previous</button>
+        <span>Page {page+1}</span>
+        <button className="fs-btn fs-btn-secondary" style={{minHeight:44,paddingInline:16}} disabled={data.count<=(page+1)*20} onClick={()=>setPage(page+1)}>Next</button>
+      </nav>}
     </>}
   </section>;
 }

@@ -18,15 +18,17 @@ export default function StaffIntake() {
     finally {setBusy(false);}
   }
   return <main style={{maxWidth:920,margin:'auto',padding:'42px 5%'}}>
-    <h1>FlightSales operations</h1>
-    {!sessionReady?<p>Checking access…</p>:!effectiveUser?<form method="post" onSubmit={login} style={{maxWidth:440}}>
+    <header style={{display:'flex',flexWrap:'wrap',alignItems:'center',justifyContent:'space-between',gap:12,marginBottom:24}}>
+      <h1 style={{fontSize:'clamp(21px,4vw,30px)',lineHeight:1.2}}>FlightSales operations</h1>
+      {sessionReady&&effectiveUser&&<button className="fs-btn fs-btn-secondary" style={{minHeight:44}} onClick={signOut}>Sign out</button>}
+    </header>
+    {!sessionReady?<p>Checking access…</p>:!effectiveUser?<form method="post" onSubmit={login} style={{maxWidth:440,display:'grid',gap:16}}>
       <p>Staff sign-in</p>
       <label>Email<input className="fs-form-input" name="email" type="email" autoComplete="username" required/></label>
       <label>Password<input className="fs-form-input" name="password" type="password" autoComplete="current-password" required/></label>
       {failed&&<p role="alert">Sign-in unavailable. Check your details and retry.</p>}
       <button className="fs-btn fs-btn-primary" disabled={busy}>Sign in</button>
     </form>:<>
-      <button onClick={signOut}>Sign out</button>
       {effectiveUser.role==='admin'?<AdminTwoFactorPrompt signOut={signOut}><IntakeTab/></AdminTwoFactorPrompt>:<p>Staff access required.</p>}
     </>}
   </main>;

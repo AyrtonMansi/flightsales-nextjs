@@ -214,9 +214,9 @@ test('bounded claims, concurrency, skipped and held work have distinct outcomes'
 
 test('seller notices keep private data out of messages and only an actual transfer announces publication', () => {
   const { renderTemplate } = fixture().load('lib/emailTemplates')
-  for (const event of ['submitted', 'approved', 'rejected', 'reconfirm', 'transferred']) {
+  for (const event of ['submitted', 'approved', 'rejected', 'reconfirm', 'transferred', 'business_approved', 'business_rejected']) {
     const { text, html, subject } = renderTemplate('launch.' + event, {
-      reference: '<script>', review_note: 'PRIVATE', aircraftTitle: 'PRIVATE',
+      reference: '<script>', review_note: 'PRIVATE', aircraftTitle: 'PRIVATE', reason: 'Please verify <script>',
     })
     assert.doesNotMatch(html, /<script>|PRIVATE|undefined/)
     assert.match(html, /&lt;script&gt;/)

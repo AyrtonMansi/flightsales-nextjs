@@ -103,3 +103,7 @@ Verify the hold with `fs_mailbox_allowed` and reconcile applicable broader reque
 ## Local checks
 
 Run `node --test scripts/launch/delivery.test.cjs scripts/launch/trust.test.cjs` with the project dependencies installed. These tests intercept all database and provider calls. Run `npm run test:db` only against a disposable, isolated PostgreSQL cluster. It recreates its test database, checks migration replay, exercises the release and checks the queue, role restrictions, eligibility, lease recovery, retry limits and consent in [delivery.test.sql](../supabase/tests/delivery.test.sql).
+
+### Business reviews during intake
+
+The launch review panel writes the business decision, profile link, in-app notification and audit through a single database operation. A separate transactional notice goes to the verified account only when LAUNCH_EMAILS_ENABLED and recipient checks pass. It uses the reviewed application as its idempotency key and the original submission link. This direct attempt uses the transport's bounded retries. It does not enter the aircraft outbox. A missing provider receipt leaves the decision intact and tells the reviewer to check delivery. Reconcile the attempt against email_log and the provider before any authorised follow-up. Record an unresolved delivery in the support queue. A successful hand-off still requires provider delivery evidence.

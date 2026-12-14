@@ -71,7 +71,9 @@ async function account(access) {
   // A linked business or changed ABN needs an operator to reconcile the
   // existing record. Retain access to receipts and withdrawal in the meantime.
   const review=needsAbn && (profile.account_type!=='business'||!!profile.abn_verified_at);
-  return {id:user.id,email:user.email,business,needsAbn,...(review?{businessReview:true}:{})};
+  const dealerStatus=profile.dealer_id?'linked':profile.pending_dealer?'pending':'unlinked';
+  return {id:user.id,email:user.email,business,needsAbn,...(review?{businessReview:true}:{}),
+    ...(business && !needsAbn?{dealerStatus}:{})};
 }
 async function verifyBusiness(user,abn) {
   if (!user.needsAbn || user.businessReview || !env.ABR_GUID) failure(403,'verification_required');
