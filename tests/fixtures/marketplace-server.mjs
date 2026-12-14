@@ -10,6 +10,7 @@ const dealer = {
   location: "Brisbane, QLD",
   speciality: "General aviation",
   listings: 4,
+  stock: [{ count: 4 }],
 };
 const aircraft = [
   "Cessna 182",
@@ -30,7 +31,10 @@ const aircraft = [
   country: "AU",
   ttaf: i * 100,
   eng_hours: i * 50,
+  eng_tbo: 1000,
+  tbo_remaining: 100 - i * 5,
   status: "active",
+  expires_at: "2099-01-01T00:00:00Z",
   dealer_id: dealer.id,
   dealer,
   images: [photo, photo + " "],
@@ -39,6 +43,7 @@ const aircraft = [
     "Aircraft fixture for automated UI verification.\n</script><script>window.__fixtureXss=true</script>",
   ifr: true,
   glass_cockpit: true,
+  seller_abn_verified: i === 0,
 }));
 const news = [
   {
@@ -93,6 +98,23 @@ http
       res.end('{"message":"No fixture session"}');
       return;
     }
+    if (url.pathname.endsWith('/rpc/aircraft_facet_counts')) {
+      const filters = JSON.parse(url.searchParams.get('filters') || '{}');
+      const dimensions = [["categories","category","category"],["manufacturers","manufacturer","make"],["models","model","model"],["states","state","state"],["countries","country","country"],["conditions","condition","condition"],["engineCounts","engine_count","engineCount"],["engineTypes","engine_type","engineType"],["engineMakes","engine_make","engineMake"],["avionicsSuites","avionics_suite","avSuite"],["autopilots","autopilot","autopilot"],["damageHistory","damage_history","damage"]];
+      const eligible = aircraft.filter(row =>
+        (!filters.tboPctMin || row.tbo_remaining >= Number(filters.tboPctMin)) &&
+        (!filters.search || row.title.toLowerCase().includes(filters.search.toLowerCase())));
+      const subset = skip => eligible.filter(row => dimensions.every(([key,field]) =>
+        key===skip || !filters[key] || filters[key].includes(String(row[field]))));
+      const data={total:subset().length};
+      for(const [key,field,name] of dimensions){
+        const counts={};
+        for(const row of subset(key)) if(row[field]!=null) counts[row[field]]=(counts[row[field]]||0)+1;
+        data[name+'Counts']=counts;
+      }
+      res.end(JSON.stringify(data));
+      return;
+    }
     const table = url.pathname.split("/").pop();
     let rows = (
       {
@@ -111,8 +133,11 @@ http
       }[table] || []
     ).slice();
     for (const [key, value] of url.searchParams) {
+      if (table === 'dealers' && key.startsWith('stock.')) continue;
       if (value.startsWith("eq."))
         rows = rows.filter((r) => String(r[key]) === value.slice(3));
+      if (key === "expires_at" && value.startsWith("gt."))
+        rows = rows.filter((r) => Date.parse(r[key]) > Date.parse(value.slice(3)));
       if (value.startsWith("gte."))
         rows = rows.filter((r) => Number(r[key]) >= Number(value.slice(4)));
       if (value.startsWith("lte."))

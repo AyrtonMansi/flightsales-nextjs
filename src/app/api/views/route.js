@@ -46,7 +46,9 @@ export async function POST(req) {
   }
 
   const supabase = adminClient();
-  if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 500 });
+  // View counts are a nice-to-have. Without a service key (local dev,
+  // preview builds) skip quietly rather than report a server error.
+  if (!supabase) return NextResponse.json({ ok: true, counted: false });
 
   // Atomic increment using a single update — no read-modify-write race.
   const { error } = await supabase.rpc('increment_view_count', { aircraft_id: aircraftId });
@@ -61,6 +63,6 @@ export async function POST(req) {
   // Refresh the cookie with this id appended. 24h TTL.
   const updated = [...seenList.slice(-199), aircraftId].join(',');
   const res = NextResponse.json({ ok: true });
-  res.headers.set('Set-Cookie', `fs_v=${updated}; Path=/; Max-Age=86400; SameSite=Lax`);
+  res.headers.set('Set-Cookie', `fs_v=${updated}; Path=/; Max-Age=86400; SameSite=Lax; HttpOnly${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`);
   return res;
 }

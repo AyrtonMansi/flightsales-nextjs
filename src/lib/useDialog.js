@@ -42,6 +42,7 @@ const FOCUSABLE = [
 
 export function useDialog({ open, onClose, containerRef }) {
   const restoreRef = useRef(null);
+  const restoreTimer = useRef(null);
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
 
@@ -50,8 +51,12 @@ export function useDialog({ open, onClose, containerRef }) {
     const container = containerRef.current;
     if (!container) return undefined;
 
-    // Save the element that had focus so we can restore it on close.
-    restoreRef.current = document.activeElement;
+    // Reopening or replaying this effect must not move focus out of an
+    // open dialog or replace its original trigger with the close button.
+    clearTimeout(restoreTimer.current);
+    if (!container.contains(document.activeElement)) {
+      restoreRef.current = document.activeElement;
+    }
 
     lockScroll();
 
@@ -98,7 +103,8 @@ export function useDialog({ open, onClose, containerRef }) {
       // Defer focus restore so React can finish unmounting the dialog
       // and any focus-stealing children won't yank it back.
       const restore = restoreRef.current;
-      setTimeout(() => {
+    restoreTimer.current = setTimeout(() => {
+      restoreRef.current = null;
         if (restore && typeof restore.focus === 'function' && document.body.contains(restore)) {
           restore.focus();
         }

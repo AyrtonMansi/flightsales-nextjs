@@ -210,6 +210,13 @@ test.describe('listingMatches — seller (dealerOnly / privateOnly)', () => {
     expect(listingMatches(privateListing, { dealerOnly: true })).toBe(false);
   });
 
+  test('a business awaiting badge approval is neither a private seller nor an approved dealer', () => {
+    const business = { ...privateListing, seller_abn_verified: true };
+    expect(listingMatches(business, { privateOnly: true })).toBe(false);
+    expect(listingMatches(business, { dealerOnly: true })).toBe(false);
+    expect(listingMatches(business, {})).toBe(true);
+  });
+
   test('privateOnly alone requires no dealer_id', () => {
     expect(listingMatches(privateListing, { privateOnly: true })).toBe(true);
     expect(listingMatches(dealerListing, { privateOnly: true })).toBe(false);

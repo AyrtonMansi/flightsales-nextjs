@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
+import ManagedListingPhoto from '../ManagedListingPhoto';
 import StatusBadge from './StatusBadge';
 
 // Right-side drawer showing the full listing for moderation. Replaces the
@@ -79,9 +79,11 @@ export default function ListingDetailDrawer({
           {/* Photo strip */}
           {images.length > 0 ? (
             <div className="fs-drawer-photos">
-              {images.slice(0, 6).map((src, i) => (
+              {images.slice(0, 8).map((src, i) => (
                 <div key={i} className="fs-drawer-photo">
-                  <Image
+                  <ManagedListingPhoto
+                    listingId={listing.id}
+                    review
                     src={src}
                     alt={`Photo ${i + 1}`}
                     fill
@@ -160,12 +162,12 @@ export default function ListingDetailDrawer({
               <button
                 type="button"
                 className="fs-drawer-btn fs-drawer-btn-feature"
-                onClick={() => onToggleFeatured(!featured)}
+                disabled={status !== 'active'} onClick={() => onToggleFeatured(!featured)}
                 title={featured ? 'Unfeature' : 'Feature'}
               >
                 {featured ? 'Unfeature' : 'Feature'}
               </button>
-              {status !== 'active' && (
+              {status === 'pending' && (
                 <button
                   type="button"
                   className="fs-drawer-btn fs-drawer-btn-primary"
@@ -182,11 +184,9 @@ export default function ListingDetailDrawer({
               <button
                 type="button"
                 className="fs-drawer-btn fs-drawer-btn-secondary"
-                onClick={onMarkSold}
+                disabled={status !== 'active'} onClick={onMarkSold}
               >Mark sold</button>
-              {/* Hide reject button when the listing is already in
-                  the "sent back" state (pending + rejection_reason set). */}
-              {!(status === 'pending' && listing?.rejection_reason) && (
+              {status === 'pending' && (
                 <button
                   type="button"
                   className="fs-drawer-btn fs-drawer-btn-destructive"

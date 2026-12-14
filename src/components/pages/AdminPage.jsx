@@ -1,7 +1,9 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Icons } from '../Icons';
-import { useAdminListings, useAdminUsers, useAdminEnquiries, useDealerApplications, useNewsArticles } from '../../lib/hooks';
+import { supabase } from '../../lib/supabase';
+import IntakeTab from '../admin/tabs/IntakeTab';
+import ReportsTab from '../admin/tabs/ReportsTab';
 import ListingsTab from '../admin/tabs/ListingsTab';
 import UsersTab from '../admin/tabs/UsersTab';
 import DealerAppsTab from '../admin/tabs/DealerAppsTab';
@@ -10,7 +12,7 @@ import LeadsTab from '../admin/tabs/LeadsTab';
 import ContentTab from '../admin/tabs/ContentTab';
 import AuditTab from '../admin/tabs/AuditTab';
 import AffiliatesTab from '../admin/tabs/AffiliatesTab';
-import AdminTwoFactorPrompt from '../admin/AdminTwoFactorPrompt';
+
 
 function OpsCard({ label, value, description, action, onClick, tone = 'neutral' }) {
   const tones = {
@@ -39,27 +41,23 @@ function OpsCard({ label, value, description, action, onClick, tone = 'neutral' 
   );
 }
 
-const AdminPage = ({ user, setPage, signOut }) => {
+const AdminPage = ({ user, signOut }) => {
   const [activeTab, setActiveTab] = useState('overview');
-  const { listings = [] } = useAdminListings();
-  const { users = [] } = useAdminUsers();
-  const { enquiries = [] } = useAdminEnquiries();
-  const { apps: dealerApps = [] } = useDealerApplications();
-  const { articles = [] } = useNewsArticles();
-
-  const counts = useMemo(() => ({
-    listingsPending: listings.filter(l => (l.status || 'pending') === 'pending').length,
-    listingsActive: listings.filter(l => l.status === 'active').length,
-    enquiriesNew: enquiries.filter(e => (!e.type || e.type === 'enquiry') && (e.status || 'new') === 'new').length,
-    leadsNew: enquiries.filter(e => e.type && e.type !== 'enquiry' && (e.status || 'new') === 'new').length,
-    dealerAppsPending: dealerApps.filter(a => (a.status || 'pending') === 'pending').length,
-    dealers: users.filter(u => u.is_dealer || u.role === 'dealer').length,
-    suspended: users.filter(u => !!u.suspended_at).length,
-  }), [listings, users, enquiries, dealerApps]);
+  const [revision,refresh] = useState(0);
+  const [counts,setCounts] = useState({});
+  useEffect(()=>{
+    let current = true;
+    supabase.rpc('fs_admin_counts').then(({data,error})=>{
+      if (current) setCounts(error || !data ? {error:true} : data);
+    });
+    return ()=>{current=false;};
+  },[activeTab,revision]);
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'listings', label: 'Listings', badge: counts.listingsPending },
+    { id: 'intake', label:'Launch inventory' },
+    { id: 'reports', label:'Reports', badge:counts.reports },
     { id: 'users', label: 'Users' },
     { id: 'dealers', label: 'Dealer applications', badge: counts.dealerAppsPending },
     { id: 'enquiries', label: 'Enquiries', badge: counts.enquiriesNew },
@@ -69,7 +67,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
     { id: 'audit', label: 'Audit' },
   ];
 
-  const totalAttention = counts.listingsPending + counts.dealerAppsPending + counts.enquiriesNew + counts.leadsNew;
+  const totalAttention = counts.listingsPending + counts.dealerAppsPending + counts.enquiriesNew + counts.leadsNew + counts.reports;
 
   return (
     <>
@@ -80,16 +78,16 @@ const AdminPage = ({ user, setPage, signOut }) => {
             <div>
               <span className="fs-dash-hero-eyebrow">FlightSales operations</span>
               <h1 className="fs-dash-hero-title">Admin control centre</h1>
-              <p className="fs-dash-hero-sub">{totalAttention ? `${totalAttention} item${totalAttention === 1 ? '' : 's'} need attention` : 'No outstanding review queues'}</p>
+              <p className="fs-dash-hero-sub">{counts.error ? 'Queue counts unavailable' : counts.reports == null ? 'Loading queues…' : totalAttention ? `${totalAttention} item${totalAttention === 1 ? '' : 's'} need attention` : 'No outstanding review queues'}</p>
             </div>
           </div>
-          <button className="fs-dash-hero-signout" onClick={async () => { await signOut(); setPage('home'); }}>Sign out</button>
+          <button className="fs-dash-hero-signout" onClick={signOut}>Sign out</button>
         </div>
       </section>
 
       <section className="fs-section" style={{ padding: '24px 0 48px' }}>
         <div className="fs-container">
-          <AdminTwoFactorPrompt />
+
 
           <div className="fs-admin-tabs" role="tablist" aria-label="Admin sections" style={{ marginTop: 18 }}>
             {tabs.map(tab => (
@@ -121,7 +119,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
 
           <div className="fs-admin-tabbody" id={`admin-panel-${activeTab}`} role="tabpanel" aria-labelledby={`admin-tab-${activeTab}`}>
             {activeTab === 'overview' && (
-              <>
+              <div className="fs-admin-overview">
                 <div style={{ marginBottom: 18 }}>
                   <h2 style={{ fontSize: 24, margin: 0, letterSpacing: '-0.025em' }}>Operations overview</h2>
                   <p style={{ color: 'var(--fs-ink-3)', fontSize: 13, marginTop: 4 }}>Review queues first, then platform health.</p>
@@ -131,7 +129,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
                   <OpsCard label="Listings pending" value={counts.listingsPending} description="Aircraft waiting for moderation before publication." action="Review" onClick={() => setActiveTab('listings')} tone={counts.listingsPending ? 'attention' : 'neutral'} />
                   <OpsCard label="Dealer applications" value={counts.dealerAppsPending} description="Business accounts waiting for an admin decision." action="Review" onClick={() => setActiveTab('dealers')} tone={counts.dealerAppsPending ? 'attention' : 'neutral'} />
                   <OpsCard label="New enquiries" value={counts.enquiriesNew} description="Marketplace enquiries not yet progressed." action="Open" onClick={() => setActiveTab('enquiries')} tone={counts.enquiriesNew ? 'urgent' : 'neutral'} />
-                  <OpsCard label="New partner leads" value={counts.leadsNew} description="Non-aircraft enquiries requiring follow-up." action="Open" onClick={() => setActiveTab('leads')} tone={counts.leadsNew ? 'attention' : 'neutral'} />
+                  <OpsCard label="New contact requests" value={counts.leadsNew} description="Support and partner requests requiring follow-up." action="Open" onClick={() => setActiveTab('leads')} tone={counts.leadsNew ? 'attention' : 'neutral'} />
                 </div>
 
                 <div className="fs-dash-overview-grid">
@@ -141,9 +139,9 @@ const AdminPage = ({ user, setPage, signOut }) => {
                     </div>
                     {[
                       ['Active listings', counts.listingsActive],
-                      ['Registered users', users.length],
+                      ['Registered users', counts.users],
                       ['Verified dealers', counts.dealers],
-                      ['Published / draft articles', articles.length],
+                      ['Published / draft articles', counts.articles],
                     ].map(([label, value], i, arr) => (
                       <div key={label} style={{ padding: '13px 18px', display: 'flex', justifyContent: 'space-between', borderBottom: i < arr.length - 1 ? '1px solid var(--fs-line)' : 0 }}>
                         <span style={{ color: 'var(--fs-ink-3)', fontSize: 13 }}>{label}</span>
@@ -164,7 +162,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
                     </button>
                   </section>
                 </div>
-              </>
+              </div>
             )}
 
             {activeTab === 'listings' && <ListingsTab />}
@@ -174,6 +172,8 @@ const AdminPage = ({ user, setPage, signOut }) => {
             {activeTab === 'leads' && <LeadsTab />}
             {activeTab === 'affiliates' && <AffiliatesTab />}
             {activeTab === 'content' && <ContentTab />}
+            {activeTab === 'intake' && <IntakeTab />}
+            {activeTab === 'reports' && <ReportsTab onChange={()=>refresh(r=>r+1)} />}
             {activeTab === 'audit' && <AuditTab />}
           </div>
         </div>

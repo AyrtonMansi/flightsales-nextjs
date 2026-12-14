@@ -8,6 +8,7 @@
 
 # next.js
 /.next/
+/.next-*/
 /out/
 
 # production
@@ -41,3 +42,7 @@ next-env.d.ts
 supabase/.temp/
 
 .next-fixtures/
+
+# CASA source archives contain holder information. Only project aircraft fields.
+acrftreg*.zip
+acrftreg*.csv

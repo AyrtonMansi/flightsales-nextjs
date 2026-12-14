@@ -42,7 +42,7 @@ const QuickLookModal = ({ listing, onClose, onViewFull, onSave, saved, onEnquire
           <div style={{ padding: 28, display: "flex", flexDirection: "column", gap: 12, overflow: "auto" }}>
             {dealerName && (
               <div style={{ fontSize: 12, fontWeight: 600, color: "var(--fs-ink-3)", display: "flex", alignItems: "center", gap: 6, letterSpacing: "-0.005em" }}>
-                {Icons.shield}<span>{dealerName}</span>
+                {listing.dealer?.verified && Icons.shield}<span>{dealerName}</span>
               </div>
             )}
             <h2 id="fs-quicklook-title" style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.2 }}>{listing.title}</h2>
@@ -53,8 +53,8 @@ const QuickLookModal = ({ listing, onClose, onViewFull, onSave, saved, onEnquire
               </div>
             )}
             <div className="fs-grid-2" style={{ gap: "10px 16px", padding: "12px 0", borderTop: "1px solid var(--fs-line)", borderBottom: "1px solid var(--fs-line)" }}>
-              {listing.ttaf > 0 && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>TOTAL TIME</div><div style={{ fontSize: 14, fontWeight: 600 }}>{formatHours(listing.ttaf)}</div></div>}
-              {listing.eng_hours > 0 && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>ENGINE SMOH</div><div style={{ fontSize: 14, fontWeight: 600 }}>{formatHours(listing.eng_hours)}</div></div>}
+              {listing.ttaf != null && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>TOTAL TIME</div><div style={{ fontSize: 14, fontWeight: 600 }}>{formatHours(listing.ttaf)}</div></div>}
+              {listing.eng_hours != null && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>ENGINE SMOH</div><div style={{ fontSize: 14, fontWeight: 600 }}>{formatHours(listing.eng_hours)}</div></div>}
               {listing.year && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>YEAR</div><div style={{ fontSize: 14, fontWeight: 600 }}>{listing.year}</div></div>}
               {listing.condition && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>CONDITION</div><div style={{ fontSize: 14, fontWeight: 600 }}>{listing.condition}</div></div>}
               {listing.cruise_kts && <div><div style={{ fontSize: 11, color: "var(--fs-ink-4)", fontWeight: 600 }}>CRUISE</div><div style={{ fontSize: 14, fontWeight: 600 }}>{listing.cruise_kts} kts</div></div>}
@@ -77,7 +77,7 @@ const QuickLookModal = ({ listing, onClose, onViewFull, onSave, saved, onEnquire
                 </button>
                 <button
                   onClick={() => onSave(listing.id)}
-                  aria-label={saved ? "Saved" : "Save"}
+                  aria-pressed={!!saved} aria-label={saved ? "Remove from watchlist" : "Save"}
                   style={{ width: 48, borderRadius: "var(--fs-radius-pill)", background: "var(--fs-bg-2)", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", color: saved ? "var(--fs-ink)" : "var(--fs-ink-3)" }}
                 >
                   {saved ? Icons.heartFull : Icons.heart}

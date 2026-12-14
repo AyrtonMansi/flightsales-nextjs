@@ -1,135 +1,81 @@
-// Real Next.js dynamic route for an individual listing.
-// Server-renders SEO metadata (title, description, OG image, JSON-LD)
-// from Supabase and hands off to the client app via PageShell for the UI.
+import { notFound, permanentRedirect } from 'next/navigation';
+import ListingDetail from '@/components/pages/ListingDetail';
+import JsonLd from '@/components/JsonLd';
+import { fetchListing, fetchSimilarListings } from '@/lib/server/listings';
+import { listingIdFromParam, listingPath } from '@/lib/routes';
+import { listingCrumbs } from '@/lib/landing';
+import { graph, breadcrumbs, vehicle, listingPage } from '@/lib/structuredData';
+import { formatPriceFull, formatHours } from '@/lib/format';
 
-import PageShell from '@/components/PageShell';
-import { createClient } from '@supabase/supabase-js';
+// Recheck inventory on each request, including between archive runs.
+export const dynamic = 'force-dynamic';
 
-const SITE = 'https://flightsales.com.au';
-
-// 5-min ISR — listings change infrequently; serving cached HTML between
-// updates eliminates a Supabase round-trip on every detail-page request.
-export const revalidate = 300;
-
-function makeServerClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
-}
-
-async function fetchListing(id) {
-  const supabase = makeServerClient();
-  if (!supabase) return null;
-  try {
-    const { data } = await supabase
-      .from('aircraft')
-      .select(`*, dealer:dealers(id, name, location, rating, verified)`)
-      .eq('id', id)
-      .maybeSingle();
-    return data;
-  } catch (err) {
-    console.error('[fetchListing]', err?.message);
-    return null;
-  }
+async function load(param) {
+  const id = listingIdFromParam(param);
+  if (!id) return null;
+  return fetchListing(id);
 }
 
 export async function generateMetadata({ params }) {
   const { id } = await params;
-  const listing = await fetchListing(id);
-  if (!listing) {
-    return {
-      title: 'Listing not found | FlightSales',
-      description: 'This aircraft listing is no longer available.',
-    };
-  }
-  const priceTxt = listing.price ? ` — $${listing.price.toLocaleString()}` : '';
-  const locTxt = [listing.city, listing.state].filter(Boolean).join(', ');
-  const title = `${listing.title}${priceTxt} | FlightSales`;
-  const description = `${listing.year || ''} ${listing.manufacturer || ''} ${listing.model || ''}`.trim()
-    + (locTxt ? ` for sale in ${locTxt}.` : ' for sale.')
-    + (listing.description ? ` ${listing.description.slice(0, 140)}` : '');
-  const ogParams = new URLSearchParams({
-    title: listing.title || 'Aircraft for sale',
-    price: String(listing.price || ''),
-    location: locTxt,
-  }).toString();
-  const ogImage = listing.images?.[0] || `${SITE}/api/og?${ogParams}`;
+  const listing = await load(id);
+  if (!listing) return { title: 'Listing not found', robots: { index: false, follow: false } };
+
+  const place = [listing.city, listing.state, listing.country].filter(Boolean).join(', ');
+  const named = [listing.year, listing.manufacturer, listing.model].filter(Boolean).join(' ') || listing.title;
+  const sold = listing.status === 'sold';
+  const price = Number(listing.price) > 0 ? 'AUD ' + formatPriceFull(listing.price) : 'Price on application';
+  const title = [listing.title || named, sold ? 'Sold' : price].join(' — ');
+  const facts = [
+    listing.ttaf != null && listing.ttaf !== '' ? formatHours(listing.ttaf) + ' total time' : null,
+    listing.eng_hours != null && listing.eng_hours !== '' ? formatHours(listing.eng_hours) + ' SMOH' : null,
+    listing.condition, listing.rego,
+  ].filter(Boolean).join(', ');
+  const description = [
+    named + (sold ? ' sold' : ' for sale') + (place ? ' in ' + place : '') + '.',
+    sold ? null : price + '.',
+    facts ? facts + '.' : null,
+  ].filter(Boolean).join(' ');
+
+  const path = listingPath(listing);
+  const og = `/api/og?${new URLSearchParams({
+    title: sold ? title : listing.title || named,
+    price: sold ? '' : String(listing.price || ''),
+    location: place,
+  })}`;
+  const image = listing.images?.[0] || og;
   return {
     title,
     description,
-    alternates: { canonical: `${SITE}/listings/${id}` },
+    alternates: { canonical: path },
+    ...(listing.status === 'sold' ? {robots: { index: false, follow: true }} : {}),
     openGraph: {
-      title,
+      title: `${title} | FlightSales`,
       description,
-      url: `${SITE}/listings/${id}`,
-      siteName: 'FlightSales',
+      url: path,
       type: 'website',
-      images: [{ url: ogImage, width: 1200, height: 630 }],
+      images: [{ url: image, width: 1200, height: 630, alt: listing.title }],
     },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-      images: [ogImage],
-    },
+    twitter: { card: 'summary_large_image', title, description, images: [image] },
   };
-}
-
-function buildJsonLd(listing) {
-  if (!listing) return null;
-  const url = `${SITE}/listings/${listing.id}`;
-  const image = listing.images?.[0];
-  const data = {
-    '@context': 'https://schema.org',
-    '@type': 'Vehicle',
-    '@id': url,
-    name: listing.title,
-    description: listing.description || `${listing.year || ''} ${listing.manufacturer || ''} ${listing.model || ''}`.trim(),
-    url,
-    vehicleModelDate: listing.year ? String(listing.year) : undefined,
-    brand: listing.manufacturer ? { '@type': 'Brand', name: listing.manufacturer } : undefined,
-    model: listing.model || undefined,
-    image: image || undefined,
-    mileageFromOdometer: listing.ttaf
-      ? { '@type': 'QuantitativeValue', value: listing.ttaf, unitCode: 'HUR' }
-      : undefined,
-    offers: listing.price
-      ? {
-          '@type': 'Offer',
-          url,
-          priceCurrency: 'AUD',
-          price: listing.price,
-          availability: listing.status === 'sold'
-            ? 'https://schema.org/SoldOut'
-            : 'https://schema.org/InStock',
-          seller: listing.dealer?.name
-            ? { '@type': 'Organization', name: listing.dealer.name }
-            : { '@type': 'Person', name: 'Private seller' },
-        }
-      : undefined,
-  };
-  Object.keys(data).forEach(k => data[k] === undefined && delete data[k]);
-  return data;
 }
 
 export default async function Page({ params }) {
   const { id } = await params;
-  const listing = await fetchListing(id);
-  const jsonLd = buildJsonLd(listing);
+  const listing = await load(id);
+  if (!listing) notFound();
+
+  // One address per listing: a bare-id or stale-slug link lands on the
+  // current readable URL.
+  const path = listingPath(listing);
+  if (`/listings/${id}` !== path) permanentRedirect(path);
+
+  const similar = await fetchSimilarListings(listing, 3);
+  const crumbs = listingCrumbs(listing);
   return (
     <>
-      {jsonLd && (
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
-        />
-      )}
-      <PageShell
-        initialPage="detail"
-        initialListingId={id}
-        initialListing={listing || null}
-      />
+      <JsonLd data={graph(listingPage(listing), vehicle(listing), breadcrumbs(crumbs, path))} />
+      <ListingDetail key={listing.id} listing={listing} similar={similar} crumbs={crumbs} />
     </>
   );
 }

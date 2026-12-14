@@ -13,6 +13,7 @@
 //   placeholder — optional placeholder
 export default function NumberField({
   prefix,
+  label,
   value,
   onChange,
   unit,
@@ -26,6 +27,7 @@ export default function NumberField({
       <span className="fs-fc-numfield-prefix">{prefix}</span>
       <input
         id={id}
+        aria-label={label && [prefix, label, unit].filter(Boolean).join(" ")}
         type="number"
         inputMode="numeric"
         min={min}

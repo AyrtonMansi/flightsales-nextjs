@@ -60,7 +60,7 @@ function buildEvent(level, message, error, extra = {}) {
     environment: process.env.NODE_ENV || 'development',
     release: process.env.NEXT_PUBLIC_APP_VERSION || 'local',
     request: {
-      url: typeof window !== 'undefined' ? window.location.href : '',
+      url: typeof window !== 'undefined' ? window.location.pathname : '',
       headers: {
         'User-Agent': typeof navigator !== 'undefined' ? navigator.userAgent : '',
       },

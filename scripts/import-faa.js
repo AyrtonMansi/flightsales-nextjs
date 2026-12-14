@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* eslint-disable no-console */
 //
 // Import the FAA Aircraft Reference (ACFTREF) into the catalogue.
 //

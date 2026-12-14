@@ -1,3 +1,4 @@
+import { controlledRelease } from './release';
 // Single source of truth for the pre-launch password wall.
 //
 // This used to be split across two different env vars that had to agree:
@@ -15,6 +16,9 @@
 // literal string 'false' takes the wall down. NEXT_PUBLIC_ is still
 // honoured so existing local-dev and Playwright configs keep working.
 export function isSiteGated() {
+  // Hosted traffic reaches the app only after the database-backed proxy
+  // allows it. The legacy password is never a key to unpublished inventory.
+  if (controlledRelease()) return false;
   if (process.env.SITE_PASSWORD_PROTECTED === 'false') return false;
   if (process.env.NEXT_PUBLIC_SITE_PASSWORD_PROTECTED === 'false') return false;
   return true;

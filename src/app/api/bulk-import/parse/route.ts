@@ -1,20 +1,9 @@
-// POST /api/bulk-import/parse
-// Takes a raw CSV body, returns typed listing rows. If
-// ANTHROPIC_API_KEY is set, runs each unfamiliar row through Claude
-// Haiku for normalisation: cleaning weird brand spellings, mapping to
-// canonical catalogue model_slug, inferring category from rego/model.
-// If the key is absent, falls back to header-map only — still works,
-// just without the AI assistance.
-//
-// Auth: requires a session whose profile.role === 'dealer' (or admin).
-// Verified server-side via supabase auth cookie. Bulk import is a
-// dealer-only feature gated this way both here and in the UI.
-
+// Preview dealer CSV rows before saving. Catalogue matching runs locally.
 import { NextResponse, type NextRequest } from 'next/server';
-import { createClient, type User } from '@supabase/supabase-js';
-import { parseCsv, rowsToListings, type PreviewListingRow } from '../../../../lib/csv';
+import { authoriseBusiness } from '../dealer';
+import { importIssues, parseCsv, rowsToListings, type PreviewListingRow } from '../../../../lib/csv';
 import { MODELS_SEED } from '../../../../lib/aircraftCatalogueSeed';
-import { getBearerUser } from '../../../../lib/serverAuth';
+import { rateLimit } from '../../../../lib/ratelimit';
 
 interface CatalogueModel {
   slug: string;
@@ -64,30 +53,6 @@ function findModel(idx: SeedIndex, text: string): CatalogueModel | null {
 
 export const runtime = 'nodejs';
 
-interface AuthContext { user: User; profile: { id: string; role: string; is_dealer: boolean }; }
-
-async function authoriseDealer(req: NextRequest): Promise<AuthContext | null> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anon) return null;
-  const user = await getBearerUser(req);
-  if (!user) return null;
-  // Look up role via service role so the user's RLS doesn't fight us.
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!service) return null;
-  const adminC = createClient(url, service, { auth: { persistSession: false } });
-  const { data: profile } = await adminC
-    .from('profiles')
-    .select('id, role, is_dealer')
-    .eq('id', user.id)
-    .maybeSingle();
-  if (!profile) return null;
-  if (profile.role === 'admin' || profile.role === 'dealer' || profile.is_dealer) {
-    return { user, profile };
-  }
-  return null;
-}
-
 type DecoratedRow = PreviewListingRow & {
   model_slug: string | null;
   category: string | null;
@@ -97,17 +62,29 @@ type DecoratedRow = PreviewListingRow & {
 };
 
 export async function POST(req: NextRequest) {
-  const auth = await authoriseDealer(req);
+  const auth = await authoriseBusiness(req).catch(() => undefined);
+  if (auth === undefined) return NextResponse.json({ ok: false, error: 'profile_unavailable' }, { status: 503 });
   if (!auth) {
     return NextResponse.json({ ok: false, error: 'forbidden' }, { status: 403 });
   }
 
-  let body: { csv?: unknown };
+  // Optional assistance can call a paid model once per batch.
+  const rl = await rateLimit(`bulk-parse:${auth.user.id}`, { limit: 20, windowMs: 60 * 60 * 1000 });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { ok: false, error: rl.unavailable ? 'abuse_protection_unavailable' : 'rate_limited' },
+      { status: rl.unavailable ? 503 : 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } },
+    );
+  }
+
+  let body: { csv?: unknown; assist?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: 'invalid_json' }, { status: 400 }); }
   const csv = typeof body?.csv === 'string' ? body.csv : '';
+  if (csv.length > 2_000_000) return NextResponse.json({ ok: false, error: 'csv_too_large' }, { status: 413 });
   if (!csv.trim()) return NextResponse.json({ ok: false, error: 'empty_csv' }, { status: 400 });
 
-  const rows = parseCsv(csv);
+  let rows: string[][];
+  try { rows = parseCsv(csv); } catch { return NextResponse.json({ ok: false, error: 'invalid_csv' }, { status: 400 }); }
   if (rows.length < 2) {
     return NextResponse.json({ ok: false, error: 'need_header_plus_data' }, { status: 400 });
   }
@@ -116,17 +93,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: 'too_many_rows', max: 200 }, { status: 400 });
   }
 
+  const malformed = dataRows.findIndex(r => r.length !== headerRow.length);
+  if (malformed >= 0) return NextResponse.json({ok:false,error:'column_mismatch',row:malformed+2},{status:400});
   const listings = rowsToListings(headerRow, dataRows);
 
   // Catalogue match — for each row, try to resolve the make+model to a
   // canonical slug. This runs locally, no AI cost.
   const idx = getSeedIndex();
   const decorated: DecoratedRow[] = listings.map((row) => {
-    const flags: string[] = [];
-    if (!row.manufacturer && !row.model) flags.push('missing_make_model');
-    if (!row.year)  flags.push('missing_year');
-    if (!row.price) flags.push('missing_price');
-
     let modelMatch: CatalogueModel | null = null;
     if (row.manufacturer && row.model) {
       modelMatch = findModel(idx, `${row.manufacturer} ${row.model}`);
@@ -139,12 +113,12 @@ export async function POST(req: NextRequest) {
       model_slug: modelMatch?.slug || null,
       category:   row.category || modelMatch?.category || null,
       _matchedFamily: modelMatch?.family || null,
-      _flags: flags,
+      _flags: importIssues({...row, category:row.category || modelMatch?.category || null}),
     };
   });
 
-  const ai = await maybeAiNormalise(decorated);
-  return NextResponse.json({ ok: true, listings: ai });
+  const output = body.assist === true ? await maybeAiNormalise(decorated) : decorated;
+  return NextResponse.json({ ok: true, listings: output, canSave: !!auth.dealerId, previewDealerId: auth.dealerId });
 }
 
 interface AiFix { i: number; manufacturer?: string; model?: string; category?: string; }
@@ -163,21 +137,19 @@ async function maybeAiNormalise(rows: DecoratedRow[]): Promise<DecoratedRow[]> {
     manufacturer: r.manufacturer,
     model: r.model,
     year: r.year,
-    rego: r.rego,
     category: r.category,
-    description: r.description?.slice(0, 200) || null,
   }));
 
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
+      method: 'POST', signal: AbortSignal.timeout(10000),
       headers: {
         'x-api-key': key,
         'anthropic-version': '2023-06-01',
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
         max_tokens: 4096,
         system:
           'You normalise aircraft listing CSV rows. For each input row, return a JSON object ' +
@@ -185,7 +157,6 @@ async function maybeAiNormalise(rows: DecoratedRow[]): Promise<DecoratedRow[]> {
           'manufacturer (e.g. "Cessna"), model (e.g. "172S Skyhawk"), category (one of: ' +
           'Single Engine Piston, Multi Engine Piston, Turboprop, Light Jet, Midsize Jet, Heavy Jet, ' +
           'Helicopter, Gyrocopter, Ultralight, LSA, Warbird, Glider, Amphibious/Seaplane, Drone & eVTOL). ' +
-          'Use the description and rego format to disambiguate. ' +
           'Return ONLY a JSON array of {i, manufacturer?, model?, category?} — no prose.',
         messages: [{
           role: 'user',
@@ -207,13 +178,16 @@ async function maybeAiNormalise(rows: DecoratedRow[]): Promise<DecoratedRow[]> {
       if (aiIdx < 0) return r;
       const fix = byIndex.get(aiIdx);
       if (!fix) return r;
-      return {
+      const revised = {
         ...r,
-        manufacturer: fix.manufacturer ?? r.manufacturer,
-        model: fix.model ?? r.model,
-        category: fix.category ?? r.category,
+        manufacturer: typeof fix.manufacturer === 'string' ? fix.manufacturer : r.manufacturer,
+        model: typeof fix.model === 'string' ? fix.model : r.model,
+        category: typeof fix.category === 'string' ? fix.category : r.category,
         _ai: true,
       };
+      const idx = getSeedIndex();
+      const match = findModel(idx, [revised.manufacturer, revised.model].join(' ')) || findModel(idx, revised.model || '');
+      return { ...revised, model_slug: match?.slug || null, _matchedFamily: match?.family || null, _flags: importIssues(revised) };
     });
   } catch {
     return rows;

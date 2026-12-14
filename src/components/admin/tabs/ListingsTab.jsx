@@ -1,81 +1,45 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdminListings } from '../../../lib/hooks';
+import { bulkReviewIds, canModerateListing } from '../../../lib/adminModeration';
 import { showToast } from '../../../lib/toast';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
 import ConfirmDialog from '../ConfirmDialog';
 import ListingDetailDrawer from '../ListingDetailDrawer';
-import { authedFetch } from '../../../lib/authedFetch';
-
-// Status filter options for the listings tab. "Pending" is the most common
-// admin landing state — defaults there to surface what needs review.
-//
-// "Rejected" is NOT a distinct DB status — the aircraft schema CHECK only
-// allows active/sold/pending. A rejected listing is one that admin sent back
-// to the seller with a rejection_reason, leaving status='pending'. We surface
-// these via the rejection_reason-IS-NOT-NULL filter so admin can see what's
-// in the resubmit loop.
 const STATUS_OPTIONS = (counts) => [
   { value: 'pending', label: 'Pending', count: counts.pending },
   { value: 'active', label: 'Active', count: counts.active },
   { value: 'rejected', label: 'Sent back', count: counts.rejected },
   { value: 'sold', label: 'Sold', count: counts.sold },
+  { value: 'archived', label: 'Archived', count: counts.archived },
   { value: 'all', label: 'All', count: counts.total },
 ];
 
 export default function ListingsTab() {
-  const {
-    listings, loading,
-    updateStatus, rejectListing, setFeatured, bulkUpdateStatus,
-  } = useAdminListings();
-
   const [statusFilter, setStatusFilter] = useState('pending');
+  const {
+    t, loading,
+    updateStatus, rejectListing, setFeatured, bulkUpdateStatus,
+  } = useAdminListings(statusFilter);
+
   const [openListing, setOpenListing] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [confirm, setConfirm] = useState(null); // { kind, ids, ... }
 
-  // Status counts power the toolbar pill badges. "Sent back" =
-  // status='pending' AND rejection_reason set (admin previously rejected
-  // and sent to seller with a reason). Pure "pending" = no rejection
-  // reason yet (fresh submission awaiting first review).
-  const counts = useMemo(() => ({
-    pending: listings.filter(l => l.status === 'pending' && !l.rejection_reason).length,
-    active: listings.filter(l => l.status === 'active').length,
-    rejected: listings.filter(l => l.status === 'pending' && l.rejection_reason).length,
-    sold: listings.filter(l => l.status === 'sold').length,
-    total: listings.length,
-  }), [listings]);
+  const counts=t.counts;
 
-  // Apply status filter pre-search/sort. 'rejected' is a derived filter
-  // (status='pending' + rejection_reason set), all others map 1:1 to the
-  // status column.
-  const filteredByStatus = useMemo(() => {
-    if (statusFilter === 'all') return listings;
-    if (statusFilter === 'rejected') {
-      return listings.filter(l => l.status === 'pending' && l.rejection_reason);
-    }
-    if (statusFilter === 'pending') {
-      return listings.filter(l => l.status === 'pending' && !l.rejection_reason);
-    }
-    return listings.filter(l => (l.status || 'pending') === statusFilter);
-  }, [listings, statusFilter]);
+  useEffect(() => {
+    setSelected(new Set());
+    setConfirm(previous => previous?.kind.startsWith('bulk') ? null : previous);
+  }, [t.page, t.sort, t.search, statusFilter, loading]);
 
-  const t = useTableState(filteredByStatus, {
-    pageSize: 25,
-    searchFields: ['title', 'manufacturer', 'model', 'rego', 'dealer.name'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
-
-  const allSelected = t.pageRows.length > 0 && t.pageRows.every(r => selected.has(r.id));
+  const selectable = t.pageRows.filter(row => canModerateListing(row.status, 'archive'));
+  const approvals = bulkReviewIds(t.pageRows, selected, 'approve');
+  const archives = bulkReviewIds(t.pageRows, selected, 'archive');
+  const allSelected = selectable.length > 0 && selectable.every(r => selected.has(r.id));
   const toggleSelectAll = () => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (allSelected) t.pageRows.forEach(r => next.delete(r.id));
-      else t.pageRows.forEach(r => next.add(r.id));
-      return next;
-    });
+    setSelected(new Set(allSelected ? [] : selectable.map(row => row.id)));
   };
   const toggleSelect = (id) => {
     setSelected(prev => {
@@ -86,36 +50,24 @@ export default function ListingsTab() {
   };
 
   const wrap = (fn, ok) => async (...args) => {
-    try { await fn(...args); showToast(ok); }
-    catch (err) { showToast(err?.message ? `Failed: ${err.message}` : 'Failed'); }
+    try { await fn(...args); showToast(ok); return true; }
+    catch { showToast('Review could not be confirmed. Check the listing and try again.'); return false; }
   };
 
-  // Fires email + in-app notification AFTER a status mutation succeeds.
-  // Listing object lookup is already in `listings` state — no refetch.
-  const notify = async (event, id, extras = {}) => {
-    const l = listings.find(x => x.id === id);
-    if (!l) return;
-    try {
-      await authedFetch('/api/admin/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event,
-          targetUserId: l.user_id,
-          vars: { aircraftTitle: l.title || 'your listing', aircraftId: l.id, ...extras },
-        }),
-      });
-    } catch {}
-  };
-
-  const handleApprove = wrap(async (id) => { await updateStatus(id, 'active'); await notify('listing.approved', id); }, 'Listing approved');
+  const handleApprove = wrap(async (id) => { await updateStatus(id, 'active');  }, 'Listing approved');
   const handleUnpublish = wrap(async (id) => updateStatus(id, 'pending'), 'Listing unpublished');
   const handleMarkSold = wrap(async (id) => updateStatus(id, 'sold'), 'Marked sold');
-  const handleReject = wrap(async (id, reason) => { await rejectListing(id, reason); await notify('listing.rejected', id, { reason }); }, 'Listing rejected');
+  const handleReject = wrap(async (id, reason) => { await rejectListing(id, reason);  }, 'Listing rejected');
   const handleToggleFeatured = wrap(async (id, featured) => setFeatured(id, featured), 'Featured updated');
 
   const handleBulk = async (newStatus) => {
-    const ids = [...selected];
+    const ids = confirm.ids;
+    const eligible = newStatus === 'active' ? approvals : archives;
+    if (!ids.length || ids.length !== eligible.length || ids.some(id => !eligible.includes(id))) {
+      showToast('The queue changed. Select the listings again.');
+      setSelected(new Set());
+      return;
+    }
     const result = await bulkUpdateStatus(ids, newStatus);
     showToast(`${result.succeeded}/${ids.length} updated`);
     setSelected(new Set());
@@ -129,7 +81,7 @@ export default function ListingsTab() {
         statusOptions={STATUS_OPTIONS(counts)}
         statusValue={statusFilter}
         onStatusChange={setStatusFilter}
-        filteredCount={t.filteredCount} totalCount={listings.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
       />
 
       {selected.size > 0 && (
@@ -139,12 +91,15 @@ export default function ListingsTab() {
             <button
               type="button"
               className="fs-confirm-btn fs-confirm-btn-primary"
-              onClick={() => setConfirm({ kind: 'bulkApprove', ids: [...selected] })}
+              disabled={!approvals.length}
+              title={approvals.length ? undefined : 'Only pending listings can be approved together'}
+              onClick={() => setConfirm({ kind: 'bulkApprove', ids: approvals })}
             >Approve all</button>
             <button
               type="button"
               className="fs-confirm-btn fs-confirm-btn-secondary"
-              onClick={() => setConfirm({ kind: 'bulkArchive', ids: [...selected] })}
+              disabled={!archives.length}
+              onClick={() => setConfirm({ kind: 'bulkArchive', ids: archives })}
             >Archive all</button>
             <button
               type="button"
@@ -155,7 +110,7 @@ export default function ListingsTab() {
         </div>
       )}
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading listings…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty">
@@ -171,6 +126,7 @@ export default function ListingsTab() {
                   <input
                     type="checkbox"
                     checked={allSelected}
+                    disabled={!selectable.length}
                     onChange={toggleSelectAll}
                     aria-label="Select all on page"
                   />
@@ -192,6 +148,7 @@ export default function ListingsTab() {
                       <input
                         type="checkbox"
                         checked={selected.has(l.id)}
+                        disabled={!canModerateListing(status, 'archive')}
                         onChange={() => toggleSelect(l.id)}
                         aria-label={`Select ${l.title}`}
                       />
@@ -227,11 +184,15 @@ export default function ListingsTab() {
       <ListingDetailDrawer
         listing={openListing}
         onClose={() => setOpenListing(null)}
-        onApprove={async () => { await handleApprove(openListing.id); setOpenListing(null); }}
+        onApprove={async () => { if (await handleApprove(openListing.id)) setOpenListing(null); }}
         onUnpublish={() => setConfirm({ kind: 'unpublish', id: openListing.id })}
         onMarkSold={() => setConfirm({ kind: 'sold', id: openListing.id })}
-        onReject={async (reason) => { await handleReject(openListing.id, reason); setOpenListing(null); }}
-        onToggleFeatured={async (next) => { await handleToggleFeatured(openListing.id, next); }}
+        onReject={async (reason) => { if (await handleReject(openListing.id, reason)) setOpenListing(null); }}
+        onToggleFeatured={async (next) => {
+          if (await handleToggleFeatured(openListing.id, next)) {
+            setOpenListing(current => current?.id === openListing.id ? { ...current, featured: next } : current);
+          }
+        }}
       />
 
       <ConfirmDialog
@@ -248,7 +209,7 @@ export default function ListingsTab() {
           confirm?.kind === 'unpublish' ? 'The listing will no longer appear publicly. The seller can resubmit.' :
           confirm?.kind === 'sold' ? 'Marks the listing as sold; it stays visible with a sold badge.' :
           confirm?.kind === 'bulkApprove' ? 'All selected listings will be set to active.' :
-          confirm?.kind === 'bulkArchive' ? 'All selected listings will be archived (status: pending).' :
+          confirm?.kind === 'bulkArchive' ? 'All selected listings will be archived.' :
           ''
         }
         confirmLabel={
@@ -258,10 +219,10 @@ export default function ListingsTab() {
         }
         destructive={confirm?.kind === 'unpublish' || confirm?.kind === 'bulkArchive'}
         onConfirm={async () => {
-          if (confirm.kind === 'unpublish') { await handleUnpublish(confirm.id); setOpenListing(null); }
-          else if (confirm.kind === 'sold') { await handleMarkSold(confirm.id); setOpenListing(null); }
+          if (confirm.kind === 'unpublish') { if (await handleUnpublish(confirm.id)) setOpenListing(null); }
+          else if (confirm.kind === 'sold') { if (await handleMarkSold(confirm.id)) setOpenListing(null); }
           else if (confirm.kind === 'bulkApprove') await handleBulk('active');
-          else if (confirm.kind === 'bulkArchive') await handleBulk('pending');
+          else if (confirm.kind === 'bulkArchive') await handleBulk('archived');
         }}
       />
     </>

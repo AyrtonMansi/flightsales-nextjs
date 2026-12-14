@@ -1,20 +1,12 @@
-import PageShell from '@/components/PageShell';
-
-const SITE = 'https://flightsales.com.au';
+import SellRoute from '@/components/routes/SellRoute';
 
 export const metadata = {
-  title: 'Sell your aircraft | FlightSales',
-  description: "List your aircraft on Australia's aircraft marketplace. Reach verified buyers across the country.",
-  alternates: { canonical: `${SITE}/sell` },
-  openGraph: {
-    title: 'Sell your aircraft | FlightSales',
-    description: "List your aircraft on Australia's aircraft marketplace.",
-    url: `${SITE}/sell`,
-    siteName: 'FlightSales',
-    type: 'website',
-  },
+  title: 'Sell your aircraft',
+  description: "List your aircraft on Australia's aircraft marketplace and reach buyers across the country.",
+  alternates: { canonical: '/sell' },
+  openGraph: { title: 'Sell your aircraft | FlightSales', description: "List your aircraft on Australia's aircraft marketplace.", url: '/sell' },
 };
 
 export default function Page() {
-  return <PageShell initialPage="sell" />;
+  return <SellRoute />;
 }

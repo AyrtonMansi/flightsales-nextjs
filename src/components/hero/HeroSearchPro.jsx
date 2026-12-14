@@ -101,17 +101,12 @@ export default function HeroSearchPro({ model }) {
         <input
           ref={searchInputRef}
           className="fs-h-ai-input"
-          /* Placeholder is purely the rotating typewriter — no static
-             fallback. The previous "Try our AI Quick Search" string
-             flashed between rotations and read as a meta label that
-             contradicted the actual example queries. Empty input
-             during the brief rotation gap is part of the typewriter
-             feel and is far less distracting. */
+          enterKeyHint="search"
+          maxLength={240}
           placeholder={rotatingPlaceholder}
           value={aiQuery}
           onChange={(e) => setAiQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); onAiSearch(e.target.value); } }}
-          aria-label="AI search — describe the aircraft you're looking for"
+          aria-label="Quick smart search — describe the aircraft you're looking for"
         />
         <kbd className="fs-h-kbd" aria-hidden="true">⌘K</kbd>
       </label>

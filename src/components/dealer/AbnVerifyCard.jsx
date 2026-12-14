@@ -49,10 +49,13 @@ export default function AbnVerifyCard({ user }) {
       });
       const j = await r.json();
       if (!r.ok || !j.ok) {
-        const msg = j.error === 'invalid_abn'        ? 'That ABN doesn’t look right — check the 11 digits.'
+        const msg = j.error === 'abn_already_claimed' ? 'We couldn’t verify your authority to use this ABN.'
+                  : j.error === 'invalid_abn'        ? 'That ABN doesn’t look right — check the 11 digits.'
                   : j.error === 'abr_error'          ? `ABR couldn’t find that ABN.${j.detail ? ` (${j.detail})` : ''}`
                   : j.error === 'abr_unreachable'    ? 'Couldn’t reach the Australian Business Register. Try again in a minute.'
-                  : j.error === 'abr_not_configured' ? 'ABN verification isn’t configured on this site yet. Email support@flightsales.com.au.'
+                  : j.error === 'abr_not_configured' ? 'ABN verification is currently unavailable.'
+                  : j.error === 'account_suspended' ? 'This account is suspended.'
+                  : j.error === 'profile_unavailable' || j.error === 'persist_failed' ? 'We couldn’t save your ABN. Refresh your account and try again.'
                   : j.error === 'unauthenticated'    ? 'Sign in first.'
                   : 'Verification failed. Try again.';
         setError(msg);
@@ -65,7 +68,7 @@ export default function AbnVerifyCard({ user }) {
       // full reload is the simplest way to re-fetch the profile and flip the
       // UI to the proper dealer dashboard. Soft-refetch via context would be
       // tidier but requires plumbing; reload is reliable and rare-path.
-      if (j.promoted && typeof window !== 'undefined') {
+      if ((j.promoted || j.reverted) && typeof window !== 'undefined') {
         setTimeout(() => window.location.reload(), 1200);
       }
     } catch {
@@ -83,8 +86,8 @@ export default function AbnVerifyCard({ user }) {
         <div>
           <h3 className="fs-abn-title">Business verification</h3>
           <p className="fs-abn-sub">
-            We verify your business automatically against the Australian Business
-            Register. Listings from verified businesses get a badge buyers trust.
+            We check your ABN against the Australian Business Register.
+            The public verified dealer badge requires separate admin approval.
           </p>
         </div>
         {verified && (
@@ -99,6 +102,7 @@ export default function AbnVerifyCard({ user }) {
 
       <div className="fs-abn-row">
         <input
+          aria-label="Australian Business Number"
           type="text"
           className="fs-form-input"
           inputMode="numeric"
@@ -120,7 +124,8 @@ export default function AbnVerifyCard({ user }) {
         </button>
       </div>
 
-      {error && <p className="fs-abn-error">{error}</p>}
+      {verified && user.pending_dealer && <p role="status">Your dealer application is awaiting admin review.</p>}
+      {error && <p role="alert" className="fs-abn-error">{error} <a href="/contact">Contact FlightSales</a></p>}
 
       {result && (
         <div className={`fs-abn-result fs-abn-result-${verified ? 'ok' : 'warn'}`}>
@@ -137,16 +142,14 @@ export default function AbnVerifyCard({ user }) {
           {!verified && (
             <p className="fs-abn-hint">
               The ABR returned this ABN but it’s not currently <strong>Active</strong>.
-              Reactivate it with the ATO and re-verify here to get your badge.
+              Check your ABN details and verify again when the registration is active.
             </p>
           )}
         </div>
       )}
 
       <p className="fs-abn-foot">
-        We only store the ABN, the registered legal name, and the active status.
-        We never see your TFN, financials, or anything ABR doesn’t publish on the
-        free ABN Lookup service.
+        We save your ABN and the business details shown above.
       </p>
     </div>
   );

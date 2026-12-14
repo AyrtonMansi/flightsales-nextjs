@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Icons } from '../Icons';
 import CheckboxList from './CheckboxList';
 import MakeModelTree from './MakeModelTree';
 import NumberField from './NumberField';
 import RangeSlider from './RangeSlider';
 import LocationCascade from './LocationCascade';
 import { CATEGORIES, MANUFACTURERS, CONDITIONS } from '../../lib/constants';
-import { useAircraftCatalogue, makesForCategories, modelsForMakesAndCategories } from '../../lib/aircraftCatalogue';
+import { makesForCategories, modelsForMakesAndCategories } from '../../lib/aircraftCatalogue';
 import { SECTION_FIELDS, countActiveInSection, countActiveTotal, initialFilters } from '../../lib/filterReducer';
-import { useFacets, decorateAndSortByCount } from '../../lib/useFacets';
+import { decorateAndSortByCount } from '../../lib/useFacets';
 import styles from './FilterColumnPro.module.css';
 
 const ENGINE_COUNTS = [
@@ -58,9 +59,9 @@ function rangeSummary(min, max, formatter = String, fallback = 'Any') {
   return `Up to ${formatter(max)}`;
 }
 
-function FacetSection({ title, summary, activeCount = 0, defaultOpen = false, children }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const id = `facet-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+function FacetSection({ title, summary, activeCount = 0, children }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
   return (
     <section className={`${styles.section}${open ? ` ${styles.sectionOpen}` : ''}`}>
       <button
@@ -72,25 +73,25 @@ function FacetSection({ title, summary, activeCount = 0, defaultOpen = false, ch
       >
         <span className={styles.sectionText}>
           <span className={styles.sectionTitle}>{title}</span>
-          {!open && summary && <span className={styles.sectionSummary}>{summary}</span>}
+          {!open && activeCount > 0 && summary && <span className={styles.sectionSummary}>{summary}</span>}
         </span>
         <span className={styles.sectionMeta}>
-          {activeCount > 0 && <span className={styles.activeBadge}>{activeCount}</span>}
+          {activeCount > 0 && (open || !summary) && (
+            <span className={styles.activeBadge}>{activeCount}<span className="fs-sr-only"> active</span></span>
+          )}
           <svg className={styles.chevron} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m9 18 6-6-6-6" />
           </svg>
         </span>
       </button>
-      {open && <div id={id} className={styles.sectionBody}>{children}</div>}
+      <div id={id} className={styles.sectionBody} hidden={!open}>{open && children}</div>
     </section>
   );
 }
 
-export default function FilterColumn({ state, dispatch, total }) {
+export default function FilterColumn({ state, dispatch, catalogue, facets }) {
   const setField = (field, value) => dispatch({ type: 'SET', field, value });
   const toggle = (field, value) => dispatch({ type: 'TOGGLE_IN_ARRAY', field, value });
-  const catalogue = useAircraftCatalogue();
-  const facets = useFacets(state);
 
   const allMakes = catalogue.makes.length > 0
     ? catalogue.makes
@@ -122,10 +123,14 @@ export default function FilterColumn({ state, dispatch, total }) {
 
   const validMakeNames = makesDecorated.map(o => o.value);
   const validModelValues = Object.values(modelsByMakeSlug).flat().map(o => o.value);
-  const catsKey = state.categories.join('|');
-  const makesKey = state.manufacturers.join('|');
+  const parents = JSON.stringify([state.categories, state.manufacturers]);
+  const previousParents = useRef(parents);
 
   useEffect(() => {
+    // A shared URL can name a model missing from the seed catalogue. Only
+    // prune dependants after a buyer changes the make or category.
+    if (previousParents.current === parents) return;
+    previousParents.current = parents;
     if (state.categories.length && state.manufacturers.length) {
       const next = state.manufacturers.filter(name => validMakeNames.includes(name));
       if (next.length !== state.manufacturers.length) {
@@ -143,7 +148,7 @@ export default function FilterColumn({ state, dispatch, total }) {
     }
     // Parent filter changes are the only intended cleanup trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catsKey, makesKey]);
+  }, [parents]);
 
   const perfActive = countActiveInSection(state, SECTION_FIELDS.performance);
   const engActive = countActiveInSection(state, SECTION_FIELDS.engine);
@@ -164,7 +169,7 @@ export default function FilterColumn({ state, dispatch, total }) {
     payload: { ...initialFilters, search: state.search, sortBy: state.sortBy },
   });
 
-  const Bool = ({ field, label }) => (
+  const bool = (field, label) => (
     <label className={`fs-fc-checkrow${state[field] ? ' on' : ''}`}>
       <input type="checkbox" checked={!!state[field]} onChange={e => setField(field, e.target.checked)} />
       <span className="fs-fc-checkrow-label">{label}</span>
@@ -177,18 +182,13 @@ export default function FilterColumn({ state, dispatch, total }) {
   return (
     <div className={styles.rail}>
       <div className={styles.header}>
-        <div>
-          <div className={styles.headerTitle}>Refine</div>
-          <div className={styles.headerCount} aria-live="polite">
-            {Number(total || 0).toLocaleString()} {Number(total) === 1 ? 'aircraft' : 'aircraft'}
-          </div>
-        </div>
+        <h2 className={styles.headerTitle}>{Icons.filter} Filters</h2>
         {railActiveTotal > 0 && (
-          <button type="button" className={styles.clearButton} onClick={clearRail}>Clear</button>
+          <button type="button" className={styles.clearButton} onClick={clearRail}>Clear filters</button>
         )}
       </div>
 
-      <FacetSection title="Aircraft type" summary={shortList(state.categories, 'All types')} activeCount={state.categories.length ? 1 : 0} defaultOpen>
+      <FacetSection title="Aircraft type" summary={shortList(state.categories, 'All types')} activeCount={state.categories.length ? 1 : 0}>
         <CheckboxList
           options={decorateAndSortByCount(CATEGORIES.map(value => ({ value, label: value })), facets.categoryCounts, state.categories)}
           selected={state.categories}
@@ -198,7 +198,7 @@ export default function FilterColumn({ state, dispatch, total }) {
         />
       </FacetSection>
 
-      <FacetSection title="Make & model" summary={state.models.length ? shortList(state.models) : shortList(state.manufacturers, 'All makes')} activeCount={(state.manufacturers.length ? 1 : 0) + (state.models.length ? 1 : 0)} defaultOpen={state.manufacturers.length > 0}>
+      <FacetSection title="Make & model" summary={state.models.length ? shortList(state.models) : shortList(state.manufacturers, 'All makes')} activeCount={(state.manufacturers.length ? 1 : 0) + (state.models.length ? 1 : 0)}>
         <MakeModelTree
           makes={makesDecorated}
           selectedMakes={state.manufacturers}
@@ -211,7 +211,7 @@ export default function FilterColumn({ state, dispatch, total }) {
         />
       </FacetSection>
 
-      <FacetSection title="Location" summary={state.states.length ? shortList(state.states) : shortList(state.countries, 'Anywhere')} activeCount={(state.countries.length ? 1 : 0) + (state.states.length ? 1 : 0)} defaultOpen={state.countries.length > 0 || state.states.length > 0}>
+      <FacetSection title="Location" summary={state.states.length ? shortList(state.states) : shortList(state.countries, 'Anywhere')} activeCount={(state.countries.length ? 1 : 0) + (state.states.length ? 1 : 0)}>
         <LocationCascade
           selectedCountries={state.countries}
           selectedStates={state.states}
@@ -228,12 +228,11 @@ export default function FilterColumn({ state, dispatch, total }) {
           ? rangeSummary(state.minPrice, state.maxPrice, moneyShort)
           : rangeSummary(state.yearFrom, state.yearTo, String, 'Any price · Any year')}
         activeCount={(state.minPrice || state.maxPrice ? 1 : 0) + (state.yearFrom || state.yearTo ? 1 : 0)}
-        defaultOpen={!!(state.minPrice || state.maxPrice || state.yearFrom || state.yearTo)}
       >
         <div className="fs-fc-row">
           <span className="fs-fc-sublabel">Price</span>
           <RangeSlider
-            min={0} max={15_000_000} step={50_000}
+            label="Price" min={0} max={15_000_000} step={50_000}
             minValue={state.minPrice} maxValue={state.maxPrice}
             onChange={({ min, max }) => {
               setField('minPrice', min === '0' ? '' : min);
@@ -245,7 +244,7 @@ export default function FilterColumn({ state, dispatch, total }) {
         <div className="fs-fc-row">
           <span className="fs-fc-sublabel">Year</span>
           <RangeSlider
-            min={1960} max={2026} step={1}
+            label="Year" min={1960} max={2026} step={1}
             minValue={state.yearFrom} maxValue={state.yearTo}
             onChange={({ min, max }) => {
               setField('yearFrom', min === '1960' ? '' : min);
@@ -256,7 +255,7 @@ export default function FilterColumn({ state, dispatch, total }) {
         </div>
       </FacetSection>
 
-      <FacetSection title="Listing" summary={state.conditions.length ? `${shortList(state.conditions)} · ${sellerSummary}` : sellerSummary} activeCount={listingActive} defaultOpen={listingActive > 0}>
+      <FacetSection title="Seller & condition" summary={state.conditions.length ? `${shortList(state.conditions)} · ${sellerSummary}` : sellerSummary} activeCount={listingActive}>
         <div className="fs-fc-row">
           <span className="fs-fc-sublabel">Condition</span>
           <CheckboxList
@@ -284,47 +283,48 @@ export default function FilterColumn({ state, dispatch, total }) {
             }} />
             <span className="fs-fc-checkrow-label">Private seller</span>
           </label>
-          <Bool field="featuredOnly" label="Featured only" />
+          {bool('featuredOnly', 'Featured only')}
         </div>
       </FacetSection>
 
-      <div className={styles.advancedLabel}>Aircraft specifications</div>
+      <div className={styles.advancedLabel}>Specifications</div>
 
-      <FacetSection title="Performance" summary={perfActive ? `${perfActive} selected` : 'Speed, range, payload'} activeCount={perfActive} defaultOpen={perfActive > 0}>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Cruise speed</span><NumberField prefix="Min" unit="kts" value={state.cruiseMin} onChange={v => setField('cruiseMin', v)} /></div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Range</span><NumberField prefix="Min" unit="NM" value={state.rangeMin} onChange={v => setField('rangeMin', v)} /></div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Useful load</span><NumberField prefix="Min" unit="kg" value={state.usefulLoadMin} onChange={v => setField('usefulLoadMin', v)} /></div>
-        <div className="fs-fc-row">
-          <span className="fs-fc-sublabel">MTOW</span>
-          <RangeSlider min={0} max={10_000} step={100} minValue={state.mtowMin} maxValue={state.mtowMax} onChange={({ min, max }) => { setField('mtowMin', min === '0' ? '' : min); setField('mtowMax', max === '10000' ? '' : max); }} format={n => `${Number(n).toLocaleString()} kg`} />
-        </div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Fuel burn</span><NumberField prefix="Max" unit="L/hr" value={state.fuelBurnMax} onChange={v => setField('fuelBurnMax', v)} /></div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Service ceiling</span><NumberField prefix="Min" unit="ft" value={state.ceilingMin} onChange={v => setField('ceilingMin', v)} step={500} /></div>
-        {perfActive > 0 && <button type="button" className={styles.sectionClear} onClick={() => resetFields(SECTION_FIELDS.performance)}>Clear performance</button>}
-      </FacetSection>
-
-      <FacetSection title="Engine" summary={engActive ? `${engActive} selected` : 'Type, hours, overhaul'} activeCount={engActive} defaultOpen={engActive > 0}>
+      <FacetSection title="Engine & hours" activeCount={engActive}>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Total airframe hours</span><NumberField label="Total airframe hours" prefix="Max" unit="hrs" value={state.maxHours} onChange={v => setField('maxHours', v)} /></div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Hours since major overhaul</span><NumberField label="Hours since major overhaul" prefix="Max" unit="hrs" value={state.smohMax} onChange={v => setField('smohMax', v)} /></div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">TBO remaining</span><NumberField label="TBO remaining" prefix="Min" unit="%" value={state.tboPctMin} onChange={v => setField('tboPctMin', v)} min={0} step={5} /></div>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Engine count</span><CheckboxList options={decorateAndSortByCount(ENGINE_COUNTS, facets.engineCountCounts, state.engineCounts)} selected={state.engineCounts} onToggle={v => toggle('engineCounts', v)} maxVisible={3} collapseZero /></div>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Engine type</span><CheckboxList options={decorateAndSortByCount(ENGINE_TYPES, facets.engineTypeCounts, state.engineTypes)} selected={state.engineTypes} onToggle={v => toggle('engineTypes', v)} maxVisible={4} collapseZero /></div>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Engine make</span><CheckboxList options={decorateAndSortByCount(ENGINE_MAKES.map(value => ({ value, label: value })), facets.engineMakeCounts, state.engineMakes)} selected={state.engineMakes} onToggle={v => toggle('engineMakes', v)} maxVisible={5} searchable searchKey="Filter engine makes" collapseZero /></div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Hours since major overhaul</span><NumberField prefix="Max" unit="hrs" value={state.smohMax} onChange={v => setField('smohMax', v)} /></div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">TBO remaining</span><NumberField prefix="Min" unit="%" value={state.tboPctMin} onChange={v => setField('tboPctMin', v)} min={0} step={5} /></div>
         {engActive > 0 && <button type="button" className={styles.sectionClear} onClick={() => resetFields(SECTION_FIELDS.engine)}>Clear engine</button>}
       </FacetSection>
 
-      <FacetSection title="Avionics & equipment" summary={equipActive ? `${equipActive} selected` : 'IFR, glass, equipment'} activeCount={equipActive} defaultOpen={equipActive > 0}>
+      <FacetSection title="Performance" activeCount={perfActive}>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Cruise speed</span><NumberField label="Cruise speed" prefix="Min" unit="kts" value={state.cruiseMin} onChange={v => setField('cruiseMin', v)} /></div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Range</span><NumberField label="Range" prefix="Min" unit="NM" value={state.rangeMin} onChange={v => setField('rangeMin', v)} /></div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Useful load</span><NumberField label="Useful load" prefix="Min" unit="kg" value={state.usefulLoadMin} onChange={v => setField('usefulLoadMin', v)} /></div>
+        <div className="fs-fc-row">
+          <span className="fs-fc-sublabel">MTOW</span>
+          <RangeSlider label="MTOW" min={0} max={10_000} step={100} minValue={state.mtowMin} maxValue={state.mtowMax} onChange={({ min, max }) => { setField('mtowMin', min === '0' ? '' : min); setField('mtowMax', max === '10000' ? '' : max); }} format={n => `${Number(n).toLocaleString()} kg`} />
+        </div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Fuel burn</span><NumberField label="Fuel burn" prefix="Max" unit="L/hr" value={state.fuelBurnMax} onChange={v => setField('fuelBurnMax', v)} /></div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Service ceiling</span><NumberField label="Service ceiling" prefix="Min" unit="ft" value={state.ceilingMin} onChange={v => setField('ceilingMin', v)} step={500} /></div>
+        {perfActive > 0 && <button type="button" className={styles.sectionClear} onClick={() => resetFields(SECTION_FIELDS.performance)}>Clear performance</button>}
+      </FacetSection>
+
+      <FacetSection title="Avionics & equipment" activeCount={equipActive}>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Avionics suite</span><CheckboxList options={decorateAndSortByCount(AVIONICS_SUITES.map(value => ({ value, label: value })), facets.avSuiteCounts, state.avionicsSuites)} selected={state.avionicsSuites} onToggle={v => toggle('avionicsSuites', v)} maxVisible={5} collapseZero /></div>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Autopilot</span><CheckboxList options={decorateAndSortByCount(AUTOPILOTS.map(value => ({ value, label: value })), facets.autopilotCounts, state.autopilots)} selected={state.autopilots} onToggle={v => toggle('autopilots', v)} maxVisible={5} collapseZero /></div>
         <div className="fs-fc-row">
           <span className="fs-fc-sublabel">Equipment</span>
-          <Bool field="ifrOnly" label="IFR equipped" /><Bool field="glassOnly" label="Glass cockpit" /><Bool field="adsbIn" label="ADS-B In" /><Bool field="adsbOut" label="ADS-B Out" /><Bool field="synVis" label="Synthetic vision" /><Bool field="deIce" label="TKS / FIKI de-ice" /><Bool field="airCon" label="Air conditioning" /><Bool field="pressurised" label="Pressurised" /><Bool field="retractable" label="Retractable gear" /><Bool field="cargoDoor" label="Cargo door / pod" /><Bool field="parachute" label="BRS / CAPS parachute" />
+          {bool('ifrOnly', 'IFR equipped')}{bool('glassOnly', 'Glass cockpit')}{bool('adsbIn', 'ADS-B In')}{bool('adsbOut', 'ADS-B Out')}{bool('synVis', 'Synthetic vision')}{bool('deIce', 'TKS / FIKI de-ice')}{bool('airCon', 'Air conditioning')}{bool('pressurised', 'Pressurised')}{bool('retractable', 'Retractable gear')}{bool('cargoDoor', 'Cargo door / pod')}{bool('parachute', 'BRS / CAPS parachute')}
         </div>
         {equipActive > 0 && <button type="button" className={styles.sectionClear} onClick={() => resetFields(SECTION_FIELDS.equipment)}>Clear equipment</button>}
       </FacetSection>
 
-      <FacetSection title="History & ownership" summary={histActive ? `${histActive} selected` : 'Damage, logs, storage'} activeCount={histActive} defaultOpen={histActive > 0}>
+      <FacetSection title="History & ownership" activeCount={histActive}>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Damage history</span><CheckboxList options={decorateAndSortByCount(DAMAGE_HISTORY, facets.damageCounts, state.damageHistory)} selected={state.damageHistory} onToggle={v => toggle('damageHistory', v)} maxVisible={3} collapseZero /></div>
-        <div className="fs-fc-row"><span className="fs-fc-sublabel">Records & storage</span><Bool field="hangared" label="Hangared" /><Bool field="logbooksComplete" label="Complete logbooks" /></div>
+        <div className="fs-fc-row"><span className="fs-fc-sublabel">Records & storage</span>{bool('hangared', 'Hangared')}{bool('logbooksComplete', 'Complete logbooks')}</div>
         <div className="fs-fc-row"><span className="fs-fc-sublabel">Owner count</span><CheckboxList options={OWNER_COUNTS} selected={state.ownerMaxCount ? [state.ownerMaxCount] : []} onToggle={v => setField('ownerMaxCount', state.ownerMaxCount === v ? '' : v)} maxVisible={3} /></div>
         {histActive > 0 && <button type="button" className={styles.sectionClear} onClick={() => resetFields(SECTION_FIELDS.history)}>Clear history</button>}
       </FacetSection>

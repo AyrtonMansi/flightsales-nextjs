@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import { useRef, useState } from 'react';
 import { Icons } from '../Icons';
 import { showToast } from '../../lib/toast';
@@ -20,16 +21,18 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
   useDialog({ open: true, onClose, containerRef: dialogRef });
 
   const [name, setName] = useState(user?.full_name || '');
-  const [email, setEmail] = useState(user?.email || '');
+  const email = user?.email || '';
   const [phone, setPhone] = useState(user?.phone || '');
   const [message, setMessage] = useState('');
   const [consent, setConsent] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState(null);
 
   const submit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     if (!consent) {
       showToast('Please tick consent to continue.');
       return;
@@ -45,7 +48,9 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           affiliateId: partner.id,
-          userId: user?.id || null,
+          authorisationId: partner.authorisation_id,
+          consent,
+          consentVersion: 'referral-v1',
           listingId: listing?.id || null,
           userName: name.trim(),
           userEmail: email.trim(),
@@ -58,11 +63,14 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
       if (!res.ok || !data.ok) {
         throw new Error(data.error || 'submit_failed');
       }
-      setDone(true);
+      setDone(data);
     } catch (err) {
+      setTurnstileToken(null);
+      setAttempt(previous => previous + 1);
+      setConsent(false);
       showToast(err.message === 'rate_limited'
-        ? 'Too many requests — please wait a minute.'
-        : 'Submit failed. Please try again.');
+        ? 'Too many requests. Please wait before trying again.'
+        : 'We could not confirm your request. Check availability before trying again.');
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +90,7 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
         <div className="fs-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             {partner.logo_url && (
-              <img
+              <Image unoptimized referrerPolicy="no-referrer"
                 src={partner.logo_url}
                 alt=""
                 width="32"
@@ -102,19 +110,22 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
 
         {done ? (
           <div className="fs-modal-body" style={{ textAlign: 'center', padding: '32px 24px' }}>
-            <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'var(--fs-accent-50)', color: 'var(--fs-accent-700)', display: 'grid', placeItems: 'center', margin: '0 auto 16px', fontSize: 28 }}>✓</div>
-            <h4 style={{ margin: '0 0 8px', fontSize: 18 }}>Enquiry sent</h4>
-            <p style={{ margin: '0 0 4px', color: 'var(--fs-ink-3)', fontSize: 14, lineHeight: 1.5 }}>
-              We&apos;ve forwarded your details to <strong>{partner.name}</strong>.
-              They&apos;ll typically be in touch within 24 hours.
+            <h4 role="status" style={{ margin: '0 0 8px', fontSize: 18 }}>
+              {done.delivery === 'accepted' ? 'Request sent' : 'Delivery unconfirmed'}
+            </h4>
+            <p style={{ margin: '0 0 12px', color: 'var(--fs-ink-3)', fontSize: 14 }}>
+              {done.delivery === 'accepted'
+                ? <>Your request for <strong>{partner.name}</strong> was accepted for delivery.</>
+                : <>FlightSales recorded your request but could not confirm delivery. Please <a href="/contact">contact FlightSales</a> before submitting again.</>}
             </p>
-            <p style={{ margin: '12px 0 24px', color: 'var(--fs-ink-4)', fontSize: 12 }}>
-              We&apos;ve also emailed you a copy.
-            </p>
+            <p style={{ marginBottom: 16, overflowWrap: 'anywhere' }}>Request reference {done.leadId}</p>
             <button type="button" className="fs-form-submit" onClick={onClose}>Done</button>
           </div>
         ) : (
           <form onSubmit={submit} className="fs-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <p style={{ margin: 0 }}>
+              {partner.disclosure} Only enter details needed for this enquiry. Keep identity documents and payment details private. <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>
+            </p>
             {partner.description && (
               <p style={{ margin: 0, color: 'var(--fs-ink-3)', fontSize: 14, lineHeight: 1.5 }}>
                 {partner.description}
@@ -126,8 +137,8 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
               <input
                 type="text"
                 className="fs-form-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
+                value={name} maxLength={120}
+                onChange={(e) => { setConsent(false); setName(e.target.value); }}
                 required
               />
             </label>
@@ -138,18 +149,18 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
                 type="email"
                 className="fs-form-input"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                readOnly
                 required
               />
             </label>
 
             <label className="fs-form-group">
-              <span className="fs-form-label">Phone (optional but speeds up contact)</span>
+              <span className="fs-form-label">Phone (optional)</span>
               <input
                 type="tel"
                 className="fs-form-input"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                value={phone} maxLength={60}
+                onChange={(e) => { setConsent(false); setPhone(e.target.value); }}
                 placeholder="04XX XXX XXX"
               />
             </label>
@@ -159,30 +170,27 @@ export default function AffiliateLeadModal({ partner, listing, user, onClose }) 
               <textarea
                 rows={3}
                 className="fs-form-input"
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder="Budget, timeline, financing already in place, etc."
+                value={message} maxLength={2000}
+                onChange={(e) => { setConsent(false); setMessage(e.target.value); }}
+                placeholder="How can this provider help?"
               />
             </label>
 
-            {/* Consent disclosure — explicit + visible. AU privacy law
-                expects this for third-party data sharing. */}
+            {/* Keep this disclosure in sync with the server consent version. */}
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 12px', background: 'var(--fs-bg-2)', borderRadius: 8, cursor: 'pointer' }}>
               <input
                 type="checkbox"
-                checked={consent}
+                checked={consent} required
                 onChange={(e) => setConsent(e.target.checked)}
                 style={{ marginTop: 2 }}
               />
               <span style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--fs-ink-3)' }}>
-                I agree to share my name, email{phone ? ', phone' : ''}{listing ? `, and the aircraft I'm enquiring about (${listing.title || `#${listing.id}`})` : ''} with <strong style={{ color: 'var(--fs-ink)' }}>{partner.name}</strong> so they can contact me about {prettyTypeLong(partner.type)}. They will only use my details for this enquiry.
+                I agree that FlightSales may share my name, email, any phone number and message I supply{listing ? `, and the title, price and link for ${listing.title}` : ''} with <strong style={{ color: 'var(--fs-ink)' }}>{partner.name}</strong> so they can contact me about {prettyTypeLong(partner.type)}.
               </span>
             </label>
 
-            {/* Leads are dispatched to paying partners by email, so junk here
-                is a commercial-relationship problem, not just noise. */}
             <div style={{ marginTop: 4 }}>
-              <Turnstile onToken={setTurnstileToken} action="affiliate_lead" />
+              <Turnstile key={attempt} onToken={setTurnstileToken} action="affiliate_lead" />
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>

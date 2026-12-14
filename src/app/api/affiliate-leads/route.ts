@@ -1,225 +1,141 @@
-// POST /api/affiliate-leads
-// Captures a lead from a logged-in or anonymous buyer who clicked a
-// partner CTA on a listing detail page (or /partners). Creates the row
-// in `affiliate_leads`, dispatches to the partner via their configured
-// method (email | webhook | api), emails a confirmation to the buyer,
-// and returns ok/error for the client modal.
-//
-// Auth: anyone may submit (anon allowed). Rate-limited per-IP to deter
-// abuse. The actual lead row is written via service-role since RLS
-// locks affiliate_leads to admins + the lead's owner.
-
-import { NextResponse, type NextRequest } from 'next/server';
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+// A named introduction is separate from an aircraft enquiry or support
+// request. No partner is enabled by default, even if an admin sets "active".
+import { after, NextResponse, type NextRequest } from 'next/server';
 import { sendEmail } from '../../../lib/email';
 import { rateLimit, callerIp } from '../../../lib/ratelimit';
 import { assertSafeOutboundUrl } from '../../../lib/ssrfGuard';
-import { getBearerUserId } from '../../../lib/serverAuth';
+import { adminClient } from '../../../lib/requireAdmin';
 import { verifyTurnstileToken } from '../../../lib/turnstile';
+import { activeSeller, buyerIdentity, isAddress, isUuid, publicListing } from '../enquiries/target';
 
 export const runtime = 'nodejs';
 
-function adminClient(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !key) return null;
-  return createClient(url, key, { auth: { persistSession: false } });
-}
-
-function clean(s: unknown, max = 1000): string | null {
-  if (typeof s !== 'string') return null;
-  const trimmed = s.trim().slice(0, max);
-  return trimmed.length ? trimmed : null;
-}
-
-function isEmail(s: unknown): s is string {
-  return typeof s === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
-}
+const fail = (status: number, error: string) => NextResponse.json({ ok: false, error }, { status });
+const unavailable = () => fail(404, 'partner_unavailable');
+const consentVersion = 'referral-v1';
 
 export async function POST(req: NextRequest) {
-  // Rate-limit (10 leads per IP per hour — the form has spam protection
-  // via Turnstile, this is the second line of defence).
-  const ip = callerIp(req);
-  const rl = await rateLimit(`affiliate-lead:${ip}`, { limit: 10, windowMs: 60 * 60 * 1000 });
+  const rl = await rateLimit(`affiliate-lead:${callerIp(req)}`, { limit: 10, windowMs: 60 * 60 * 1000 });
   if (!rl.ok) {
     return NextResponse.json(
-      { ok: false, error: 'rate_limited', retryAfter: rl.retryAfter },
-      { status: 429, headers: rl.retryAfter ? { 'Retry-After': String(rl.retryAfter) } : undefined },
+      { ok: false, error: rl.unavailable ? 'abuse_protection_unavailable' : 'rate_limited' },
+      { status: rl.unavailable ? 503 : 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } },
     );
   }
 
   let body: Record<string, unknown>;
-  try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: 'invalid_json' }, { status: 400 }); }
+  try { body = await req.json(); } catch { return fail(400, 'invalid_json'); }
+  if (!body || body.consent !== true || body.consentVersion !== consentVersion
+    || !isUuid(body.authorisationId) || !isUuid(body.affiliateId)) return fail(400, 'consent_required');
+  const { affiliateId, authorisationId, listingId, turnstileToken } = body;
+  if (listingId != null && !isUuid(listingId)) return fail(404, 'listing_not_found');
+  const userName = typeof body.userName === 'string' ? body.userName.trim() : '';
+  const userEmail = typeof body.userEmail === 'string' ? body.userEmail.trim().toLowerCase() : '';
+  const userPhone = typeof body.userPhone === 'string' ? body.userPhone.trim() || null : null;
+  const message = typeof body.message === 'string' ? body.message.trim() || null : null;
+  if (!userName || !isAddress(userEmail)) return fail(400, 'missing_fields');
+  if (userName.length > 120 || userEmail.length > 254 || (userPhone?.length ?? 0) > 60 || (message?.length ?? 0) > 2000) {
+    return fail(400, 'too_long');
+  }
+  if (!(await verifyTurnstileToken(typeof turnstileToken === 'string' ? turnstileToken : undefined))) {
+    return fail(400, 'captcha_failed');
+  }
+  const db = adminClient();
+  if (!db) return fail(503, 'no_db');
+  const buyer = await buyerIdentity(req, db, userEmail);
+  if (buyer.status === 503) return fail(503, 'no_db');
+  if (buyer.status !== 200 || !buyer.id) return fail(401, 'buyer_unavailable');
 
-  // Anon-callable, and every accepted lead is emailed to a paying partner —
-  // junk here is a commercial-relationship problem, not just noise. The
-  // route's own comment already claimed Turnstile was the first line of
-  // defence; it was never actually verified.
-  if (!(await verifyTurnstileToken(body?.turnstileToken as string | undefined))) {
-    return NextResponse.json({ ok: false, error: 'captcha_failed' }, { status: 400 });
+  // The view requires an open marketplace and current operator approval.
+  // Do not read any private configuration until this check succeeds.
+  const { data: partner, error } = await db.from('affiliates_public')
+    .select('id,authorisation_id,name,type,states,categories,min_listing_price,max_listing_price')
+    .eq('id', affiliateId).eq('authorisation_id', authorisationId).maybeSingle();
+  if (error) return fail(503, 'no_db');
+  if (!partner || partner.id !== affiliateId || partner.authorisation_id !== authorisationId) return unavailable();
+
+  let listing: { id: string; title: string; price: number; category: string; state: string } | null = null;
+  if (listingId != null) {
+    const target = await publicListing(listingId);
+    if (target.status === 503) return fail(503, 'no_db');
+    if (target.status !== 200 || target.listing.user_id === buyer.id) return fail(404, 'listing_not_found');
+    const seller = await activeSeller(db, target.listing.user_id);
+    if (seller.status === 503) return fail(503, 'no_db');
+    if (seller.status !== 200) return fail(404, 'listing_not_found');
+    listing = target.listing;
+  }
+  if ((partner.states?.length && !partner.states.includes(listing?.state))
+    || (partner.categories?.length && !partner.categories.includes(listing?.category))
+    || (partner.min_listing_price != null && (!listing || listing.price < partner.min_listing_price))
+    || (partner.max_listing_price != null && (!listing || listing.price > partner.max_listing_price))) {
+    return unavailable();
   }
 
-  const affiliateId = clean(body.affiliateId, 64);
-  const userName    = clean(body.userName, 200);
-  const userEmail   = clean(body.userEmail, 200);
-  const userPhone   = clean(body.userPhone, 50);
-  const message     = clean(body.message, 2000);
-  // Derive the user_id from the auth cookie, not the body — preserves
-  // accurate attribution even if the client tampers with the payload.
-  // Anonymous callers are allowed here — they just get a null attribution.
-  const userId: string | null = await getBearerUserId(req);
-
-  // listingId is a UUID string (matches the schema fix that made
-  // affiliate_leads.listing_id a UUID, not an INTEGER).
-  const listingId   = clean(body.listingId, 64);
-
-  if (!affiliateId)              return NextResponse.json({ ok: false, error: 'missing_affiliate' }, { status: 400 });
-  if (!userName)                 return NextResponse.json({ ok: false, error: 'missing_name' }, { status: 400 });
-  if (!userEmail || !isEmail(userEmail)) return NextResponse.json({ ok: false, error: 'invalid_email' }, { status: 400 });
-
-  const supabase = adminClient();
-  if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 500 });
-
-  // Look up the partner — must be active.
-  const { data: partner, error: partnerErr } = await supabase
-    .from('affiliates')
-    .select('*')
-    .eq('id', affiliateId)
-    .eq('status', 'active')
-    .single();
-  if (partnerErr || !partner) {
-    return NextResponse.json({ ok: false, error: 'partner_not_found' }, { status: 404 });
+  const { data: destination, error: readError } = await db.from('affiliates')
+    .select('id,status,lead_capture_method,lead_email,lead_webhook_url,api_endpoint_url,api_credential_secret')
+    .eq('id', partner.id).eq('status', 'active').maybeSingle();
+  if (readError) return fail(503, 'no_db');
+  if (!destination || destination.id !== partner.id || destination.status !== 'active') return unavailable();
+  const method = destination.lead_capture_method;
+  const endpoint = method === 'webhook' ? destination.lead_webhook_url : destination.api_endpoint_url;
+  if (method === 'email') {
+    if (!destination.lead_email || !isAddress(destination.lead_email)) return unavailable();
+  } else if (!['webhook', 'api'].includes(method) || !endpoint
+    || (method === 'api' && !destination.api_credential_secret) || await assertSafeOutboundUrl(endpoint)) {
+    return unavailable();
   }
 
-  // Optional listing context — skip if missing or invalid (still capture the lead).
-  // listingId is a UUID string; sanity-check via clean() above already.
-  let listing: { id: string; title: string; price: number } | null = null;
-  if (listingId) {
-    const { data } = await supabase
-      .from('aircraft')
-      .select('id, title, price')
-      .eq('id', listingId)
-      .maybeSingle();
-    listing = data || null;
-  }
+  // The insert trigger rechecks approval, consent version, buyer, listing
+  // and partner targeting, then stamps the consent time before any transfer.
+  const { data: lead, error: insertError } = await db.from('affiliate_leads').insert({
+    affiliate_id: partner.id, user_id: buyer.id, listing_id: listing?.id ?? null,
+    user_name: userName, user_email: userEmail, user_phone: userPhone, message,
+    authorisation_id: authorisationId, consent_version: consentVersion, delivery_status: 'pending',
+  }).select('id,consented_at').single();
+  if (insertError?.message === 'submission_denied') return unavailable();
+  if (insertError || !lead?.id || !lead.consented_at) return fail(503, 'db_insert_failed');
 
-  // Insert the lead row.
-  const { data: lead, error: leadErr } = await supabase
-    .from('affiliate_leads')
-    .insert({
-      affiliate_id: partner.id,
-      user_id: userId,
-      listing_id: listing?.id ?? null,
-      user_name: userName,
-      user_email: userEmail,
-      user_phone: userPhone,
-      message,
-      status: 'sent',
-      delivery_status: 'pending',
-    })
-    .select()
-    .single();
-  if (leadErr || !lead) {
-    return NextResponse.json({ ok: false, error: 'db_insert_failed' }, { status: 500 });
-  }
-
-  // Dispatch to the partner. We always best-effort — even if delivery
-  // fails the lead row exists for the admin to manually re-send.
-  const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://flightsales.com.au';
-  const listingUrl = listing ? `${site}/listings/${listing.id}` : null;
-  const dispatchVars = {
-    partnerName: partner.name,
-    partnerType: partner.type,
-    userName, userEmail, userPhone, message,
-    listingTitle: listing?.title,
-    listingPrice: listing?.price,
-    listingUrl,
+  const vars = {
+    partnerName: partner.name, partnerType: partner.type, userName, userEmail, userPhone, message,
+    listingTitle: listing?.title, listingPrice: listing?.price,
+    listingUrl: listing ? 'https://flightsales.com.au/listings/' + listing.id : null,
   };
-
-  let deliveryStatus: 'delivered' | 'failed' = 'failed';
-  let deliveryResponse: unknown = null;
-  let deliveryError: string | null = null;
-
+  let accepted = false;
+  let status: number | undefined;
   try {
-    if (partner.lead_capture_method === 'email' && partner.lead_email) {
-      const r = await sendEmail({
-        to: partner.lead_email,
-        template: 'affiliate.lead',
-        vars: dispatchVars,
-        replyTo: userEmail,
+    if (method === 'email') {
+      const result = await sendEmail({
+        to: destination.lead_email, template: 'affiliate.lead', vars, replyTo: userEmail,
+        deliveryKey: 'referral-' + lead.id,
       });
-      deliveryStatus = r.ok ? 'delivered' : 'failed';
-      deliveryError = r.ok ? null : (r.reason || 'send_failed');
-    } else if (partner.lead_capture_method === 'webhook' && partner.lead_webhook_url) {
-      // SSRF guard — admin-configured URL is trusted, but defense-in-depth
-      // rejects any private/loopback/link-local resolution (e.g. AWS
-      // metadata at 169.254.169.254) and non-HTTPS schemes.
-      const ssrf = await assertSafeOutboundUrl(partner.lead_webhook_url);
-      if (ssrf) {
-        deliveryError = `unsafe_webhook_url:${ssrf}`;
-      } else {
-        const res = await fetch(partner.lead_webhook_url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            source: 'flightsales.com.au',
-            lead_id: lead.id,
-            ...dispatchVars,
-          }),
-          // Cap delivery latency so a slow partner can't tie up our function.
-          signal: AbortSignal.timeout(8000),
-        });
-        deliveryStatus = res.ok ? 'delivered' : 'failed';
-        let parsed = null;
-        try { parsed = await res.json(); } catch { /* not json — fine */ }
-        deliveryResponse = parsed;
-        if (!res.ok) deliveryError = `webhook_${res.status}`;
-      }
-    } else if (partner.lead_capture_method === 'api' && partner.api_endpoint_url) {
-      // Generic API delivery — same SSRF guard + timeout as webhook.
-      const ssrf = await assertSafeOutboundUrl(partner.api_endpoint_url);
-      if (ssrf) {
-        deliveryError = `unsafe_api_url:${ssrf}`;
-      } else {
-        const res = await fetch(partner.api_endpoint_url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(partner.api_credential_secret
-              ? { 'Authorization': `Bearer ${partner.api_credential_secret}` }
-              : {}),
-          },
-          body: JSON.stringify({ source: 'flightsales.com.au', lead_id: lead.id, ...dispatchVars }),
-          signal: AbortSignal.timeout(8000),
-        });
-        deliveryStatus = res.ok ? 'delivered' : 'failed';
-        let parsed = null;
-        try { parsed = await res.json(); } catch { /* not json */ }
-        deliveryResponse = parsed;
-        if (!res.ok) deliveryError = `api_${res.status}`;
-      }
+      accepted = result.ok;
     } else {
-      deliveryError = 'no_delivery_method_configured';
+      const res = await fetch(endpoint, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(method === 'api' ? { Authorization: `Bearer ${destination.api_credential_secret}` } : {}),
+        },
+        body: JSON.stringify({ source: 'flightsales.com.au', lead_id: lead.id, ...vars }),
+      });
+      status = res.status;
+      accepted = res.ok;
     }
-  } catch (err) {
-    deliveryError = err instanceof Error ? err.message : String(err);
-  }
+  } catch { /* Never store outbound request URLs, credentials or response bodies. */ }
 
-  // Update the lead with delivery state.
-  await supabase.from('affiliate_leads').update({
-    delivery_status: deliveryStatus,
-    delivery_response: deliveryResponse,
-    delivery_error: deliveryError,
+  const { error: updateError } = await db.from('affiliate_leads').update({
+    delivery_status: accepted ? 'delivered' : 'failed',
+    delivery_response: status ? { status } : null,
+    delivery_error: accepted ? null : 'acceptance_unconfirmed',
     updated_at: new Date().toISOString(),
-  }).eq('id', lead.id);
-
-  // Confirmation email to the buyer — fire and forget.
-  sendEmail({
-    to: userEmail,
-    template: 'affiliate.lead_confirmation',
-    vars: dispatchVars,
-    replyTo: undefined,
-  }).catch(() => { /* non-fatal */ });
-
-  return NextResponse.json({ ok: true, leadId: lead.id, delivery: deliveryStatus });
+  }).eq('id', lead.id).select('id').single();
+  if (accepted && !updateError) {
+    after(async () => {
+      await sendEmail({ to: userEmail, template: 'affiliate.lead_confirmation', vars,
+        deliveryKey: 'referral-receipt-' + lead.id });
+    });
+  }
+  return NextResponse.json({
+    ok: true, leadId: lead.id, delivery: accepted && !updateError ? 'accepted' : 'unconfirmed',
+  });
 }

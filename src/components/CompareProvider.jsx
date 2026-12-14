@@ -1,12 +1,14 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { listingPath } from '../lib/routes';
 import Link from "next/link";
 import { useDialog } from "../lib/useDialog";
 import { formatPriceFull, formatHours } from "../lib/format";
 import { Icons } from "./Icons";
-const Context = createContext({ items: [], toggle: () => {} });
+const Context = createContext({ items: [], ready: false, toggle: () => {} });
 export const useCompare = () => useContext(Context);
 const KEY = "flightsales.compare.v1";
+const limitNotice = "Compare up to 3 aircraft. Remove one to add another.";
 const fields = [
   "id",
   "title",
@@ -68,11 +70,12 @@ export default function CompareProvider({ children }) {
     if (!items.length) setOpen(false);
   }, [items.length]);
   const toggle = (listing) => {
+    if (!ready) return;
     if (items.some((l) => l.id === listing.id)) {
       setItems((prev) => prev.filter((l) => l.id !== listing.id));
       setNotice("Aircraft removed from comparison");
     } else if (items.length >= 3)
-      setNotice("Compare up to 3 aircraft. Remove one to add another.");
+      setNotice(limitNotice);
     else {
       setItems((prev) => [
         ...prev,
@@ -82,12 +85,12 @@ export default function CompareProvider({ children }) {
     }
   };
   return (
-    <Context.Provider value={{ items, toggle }}>
+    <Context.Provider value={{ items, toggle, ready }}>
       {children}
       {items.length > 0 && (
         <aside className="fs-compare-bar" aria-label="Aircraft comparison">
           <div>
-            <strong>{items.length} aircraft selected</strong>
+            <strong>{notice === limitNotice ? "Limit reached. Remove one to add another." : items.length + " aircraft selected"}</strong>
             <span>Compare the details that matter.</span>
           </div>
           <button
@@ -158,7 +161,7 @@ export default function CompareProvider({ children }) {
                     {items.map((l) => (
                       <th key={l.id} scope="col">
                         <Link
-                          href={`/listings/${l.id}`}
+                          href={listingPath(l)}
                           onClick={() => setOpen(false)}
                         >
                           {l.title}

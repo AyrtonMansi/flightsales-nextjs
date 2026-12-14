@@ -1,12 +1,11 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useDealerApplications } from '../../../lib/hooks';
 import { showToast } from '../../../lib/toast';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
 import ConfirmDialog from '../ConfirmDialog';
-import { authedFetch } from '../../../lib/authedFetch';
+
 
 const STATUS_OPTIONS = (counts) => [
   { value: 'pending', label: 'Pending', count: counts.pending },
@@ -16,27 +15,11 @@ const STATUS_OPTIONS = (counts) => [
 ];
 
 export default function DealerAppsTab({ adminId }) {
-  const { apps, loading, approveApp, rejectApp } = useDealerApplications();
   const [statusFilter, setStatusFilter] = useState('pending');
+  const { t, loading, approveApp, rejectApp } = useDealerApplications(statusFilter);
   const [confirm, setConfirm] = useState(null); // { kind, app }
 
-  const counts = useMemo(() => ({
-    pending: apps.filter(a => a.status === 'pending').length,
-    approved: apps.filter(a => a.status === 'approved').length,
-    rejected: apps.filter(a => a.status === 'rejected').length,
-    total: apps.length,
-  }), [apps]);
-
-  const filtered = useMemo(() => {
-    if (statusFilter === 'all') return apps;
-    return apps.filter(a => (a.status || 'pending') === statusFilter);
-  }, [apps, statusFilter]);
-
-  const t = useTableState(filtered, {
-    pageSize: 25,
-    searchFields: ['business_name', 'location', 'abn', 'applicant.email', 'applicant.full_name'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
+  const counts=t.counts;
 
   const wrap = (fn, ok) => async (...a) => {
     try { await fn(...a); showToast(ok); }
@@ -46,25 +29,9 @@ export default function DealerAppsTab({ adminId }) {
   // Notify the applicant by email + in-app once the DB mutation has
   // succeeded. Failures here are silent so the admin's UX isn't held
   // hostage to email deliverability.
-  const notify = async (event, app, extras = {}) => {
-    try {
-      await authedFetch('/api/admin/notify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event,
-          targetUserId: app.user_id,
-          vars: { businessName: app.business_name, ...extras },
-        }),
-      });
-    } catch {}
-  };
-
-  const handleApprove = wrap(async (app) => { await approveApp(app, adminId); await notify('dealer_app.approved', app); }, 'Application approved');
+  const handleApprove = wrap(async (app) => { await approveApp(app, adminId); }, 'Application approved');
   const handleReject = wrap(async (id, reason) => {
-    const app = apps.find(a => a.id === id);
     await rejectApp(id, reason, adminId);
-    if (app) await notify('dealer_app.rejected', app, { reason });
   }, 'Application rejected');
 
   return (
@@ -75,10 +42,10 @@ export default function DealerAppsTab({ adminId }) {
         statusOptions={STATUS_OPTIONS(counts)}
         statusValue={statusFilter}
         onStatusChange={setStatusFilter}
-        filteredCount={t.filteredCount} totalCount={apps.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
       />
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading applications…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty">

@@ -24,6 +24,17 @@ test.describe('Role dashboards', () => {
     await expect(page.getByText(/Coming soon/i)).toHaveCount(0);
   });
 
+  test('new business can visit Saved without opening dealer operations', async ({ page }) => {
+    await enterDemo(page, 'business');
+    const verification = page.getByRole('heading', { name: 'Verify your business' });
+    await expect(verification).toBeVisible();
+    await page.getByRole('button', { name: 'Saved aircraft', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Saved aircraft' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Bulk import' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back to verification' }).click();
+    await expect(verification).toBeVisible();
+  });
+
   test('dealer dashboard supports inventory and lead operations', async ({ page }) => {
     await enterDemo(page, 'dealer');
 
@@ -42,6 +53,11 @@ test.describe('Role dashboards', () => {
     await page.getByRole('button', { name: /^Business profile/i }).click();
     await expect(page.getByRole('heading', { name: 'Business profile' }).first()).toBeVisible();
 
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('button', { name: 'Saved aircraft', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Saved aircraft' })).toBeVisible();
+    await expect(page).toHaveURL(/dashboard\?tab=saved$/);
+
     await expect(page.getByText(/Stripe coming soon/i)).toHaveCount(0);
     await expect(page.getByText(/Coming soon/i)).toHaveCount(0);
     await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
@@ -53,7 +69,7 @@ test.describe('Role dashboards', () => {
     await expect(page.getByRole('heading', { name: 'Admin control centre' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible();
 
-    for (const tab of ['Listings', 'Users', 'Dealer applications', 'Enquiries', 'Lead management', 'Audit']) {
+    for (const tab of ['Listings', 'Reports', 'Users', 'Dealer applications', 'Enquiries', 'Lead management', 'Audit']) {
       await page.getByRole('tab', { name: new RegExp(`^${tab}`, 'i') }).click();
       await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
     }

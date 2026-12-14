@@ -1,14 +1,12 @@
-import PageShell from '@/components/PageShell';
+import PartnersPage from '@/components/pages/PartnersPage';
 
 export const metadata = {
-  title: 'Partners — FlightSales.com.au',
-  description:
-    'FlightSales partners — finance, insurance, escrow, maintenance, training, ' +
-    'inspection and transport providers we work with to make buying an aircraft simpler.',
+  title: 'Aviation services',
+  description: 'Check service provider availability and learn how FlightSales handles introductions.',
+  alternates: { canonical: '/partners' },
+  openGraph: { title: 'Aviation services | FlightSales', description: 'Aviation service enquiries and provider availability.', url: '/partners' },
 };
 
-export const revalidate = 300;
-
-export default function PartnersRoute() {
-  return <PageShell initialPage="partners" />;
+export default function Page() {
+  return <PartnersPage />;
 }

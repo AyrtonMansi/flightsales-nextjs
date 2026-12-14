@@ -1,14 +1,22 @@
-// Sanitise a post-auth redirect target.
+// Sanitise a post-auth redirect target: same-origin paths only.
 //
-// Rejects anything that isn't a single-leading-slash relative path. This
-// closes the open-redirect via `?next=//evil.com` (which browsers can
-// interpret as protocol-relative) and `?next=/\evil.com` (which some parsers
-// treat as escaping past the origin). Same-origin paths only.
-//
-// Extracted from the old server-side /auth/callback route so the guard is
-// unit-testable and survives the move to a browser-side code exchange.
+// A value is accepted only if it is a single-leading-slash path that still
+// resolves to this origin once a browser has normalised it. That rejects
+// `//evil.com` (protocol-relative), `/\\evil.com` (backslash treated as a
+// slash) and `/\t/evil.com` — browsers strip tab/CR/LF from URLs, which
+// turns that last one back into `//evil.com`.
+const BASE = 'https://flightsales.invalid';
+
 export function safeNext(raw) {
-  if (typeof raw !== 'string' || raw.length === 0) return '/';
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) return '/';
   if (raw[0] !== '/' || raw[1] === '/' || raw[1] === '\\') return '/';
-  return raw;
+  // Control characters and backslashes have no place in a path we generate.
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return '/';
+  try {
+    const url = new URL(raw, BASE);
+    if (url.origin !== BASE) return '/';
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return '/';
+  }
 }

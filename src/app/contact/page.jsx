@@ -1,20 +1,12 @@
-import PageShell from '@/components/PageShell';
-
-const SITE = 'https://flightsales.com.au';
+import ContactPage from '@/components/pages/ContactPage';
 
 export const metadata = {
-  title: 'Contact | FlightSales',
+  title: 'Contact us',
   description: 'Get in touch with the FlightSales team.',
-  alternates: { canonical: `${SITE}/contact` },
-  openGraph: {
-    title: 'Contact | FlightSales',
-    description: 'Get in touch with the FlightSales team.',
-    url: `${SITE}/contact`,
-    siteName: 'FlightSales',
-    type: 'website',
-  },
+  alternates: { canonical: '/contact' },
+  openGraph: { title: 'Contact FlightSales', description: 'Get in touch with the FlightSales team.', url: '/contact' },
 };
 
 export default function Page() {
-  return <PageShell initialPage="contact" />;
+  return <ContactPage />;
 }

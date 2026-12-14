@@ -1,26 +1,15 @@
 'use client';
-import { useMemo } from 'react';
 import { useAdminEnquiries } from '../../../lib/hooks';
 import { showToast } from '../../../lib/toast';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
 
 export default function EnquiriesTab() {
-  const { enquiries, loading, updateStatus } = useAdminEnquiries();
+  const { t, loading, updateStatus } = useAdminEnquiries();
 
   // Listing enquiries are the ones without a non-listing `type` (finance/
   // insurance/etc. live in LeadsTab).
-  const listingEnquiries = useMemo(
-    () => enquiries.filter(e => !e.type || e.type === 'enquiry'),
-    [enquiries]
-  );
 
-  const t = useTableState(listingEnquiries, {
-    pageSize: 25,
-    searchFields: ['name', 'email', 'aircraft.title', 'message'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
 
   const handleMarkRead = async (id) => {
     try { await updateStatus(id, 'read'); showToast('Marked read'); }
@@ -32,10 +21,10 @@ export default function EnquiriesTab() {
       <AdminTableToolbar
         search={t.search} onSearch={t.setSearch}
         placeholder="Search enquirer, aircraft, message…"
-        filteredCount={t.filteredCount} totalCount={listingEnquiries.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
       />
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading enquiries…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty"><h3>No listing enquiries</h3></div>

@@ -15,4 +15,15 @@ if (typeof window !== 'undefined') {
   }
 }
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+// A recovery link gets its own short-lived client. Letting the shared
+// client consume that fragment can replace the account in every open tab.
+const recoveryPage = typeof window !== 'undefined' && window.location.pathname === '/auth/reset-password';
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: { detectSessionInUrl: !recoveryPage },
+});
+
+export function recoveryClient() {
+  return createClient(supabaseUrl, supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'fs-recovery' },
+  });
+}

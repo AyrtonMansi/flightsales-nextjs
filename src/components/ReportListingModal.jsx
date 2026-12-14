@@ -2,14 +2,11 @@
 import { useRef, useState } from 'react';
 import { useDialog } from '../lib/useDialog';
 import { authedFetch } from '../lib/authedFetch';
+import { formError } from '../lib/formError';
 import Turnstile from './Turnstile';
 
 // Small modal opened from the listing detail's "Report listing" link.
-// Sends the report to /api/reports which persists + emails admin.
-// Anonymous reporters can submit by providing an email; logged-in
-// users have their reporter_user_id stamped automatically server-side
-// (well, we still pass it from the client — the API uses whichever
-// is present).
+// Contact information is optional. The server resolves signed-in identity.
 const REASONS = [
   { value: 'fake_listing', label: 'Looks fake / scam' },
   { value: 'wrong_price', label: 'Price is misleading' },
@@ -28,6 +25,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const [turnstileToken, setTurnstileToken] = useState(null);
 
   const submit = async (e) => {
@@ -41,8 +39,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
           aircraftId,
           reason,
           details: details.trim() || null,
-          reporterUserId: user?.id || null,
-          reporterEmail: reporterEmail.trim() || null,
+          reporterEmail: user ? null : reporterEmail.trim() || null,
           turnstileToken,
         }),
       });
@@ -50,7 +47,9 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
       if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to submit');
       setDone(true);
     } catch (err) {
-      setError(err.message || 'Failed to submit');
+      setError(formError(err.message));
+      setTurnstileToken(null);
+      setAttempt(previous => previous + 1);
     } finally {
       setSubmitting(false);
     }
@@ -66,7 +65,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
           <>
             <h3 id="fs-report-title" className="fs-confirm-title">Report submitted</h3>
             <p className="fs-confirm-message">
-              Thanks. Our team reviews every report within 24 hours and will follow up by email if needed.
+              FlightSales has recorded your report for review.
             </p>
             <div className="fs-confirm-actions">
               <button type="button" className="fs-confirm-btn fs-confirm-btn-primary" onClick={onClose}>Close</button>
@@ -76,7 +75,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
           <form onSubmit={submit}>
             <h3 id="fs-report-title" className="fs-confirm-title">Report this listing</h3>
             <p className="fs-confirm-message">
-              Help us keep FlightSales clean. Reports are anonymous to the seller; admin reviews each within 24 hours.
+              Your report goes to FlightSales for review. {user ? 'It will include your account reference.' : 'You can leave your email blank.'} Keep private records out of the report. <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
@@ -94,7 +93,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
               ))}
             </div>
 
-            <textarea
+            <textarea aria-label="Report details" maxLength={3000}
               className="fs-confirm-reason"
               rows={3}
               placeholder="Optional: any details (won't be shown to the seller)"
@@ -104,10 +103,10 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
 
             {!user && (
               <input
-                type="email"
+                type="email" aria-label="Your email" maxLength={254}
                 className="fs-form-input"
                 style={{ marginBottom: 12 }}
-                placeholder="Your email (so we can follow up)"
+                placeholder="Your email (optional)"
                 value={reporterEmail}
                 onChange={(e) => setReporterEmail(e.target.value)}
               />
@@ -117,11 +116,11 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
                 the ops inbox — without a captcha it's a mailbomb vector that
                 also buries genuine reports under junk. */}
             <div style={{ margin: '0 0 12px' }}>
-              <Turnstile onToken={setTurnstileToken} action="report" />
+              <Turnstile key={attempt} onToken={setTurnstileToken} action="report" />
             </div>
 
             {error && (
-              <p style={{ color: '#dc2626', fontSize: 13, margin: '0 0 12px' }}>{error}</p>
+              <p role="alert" style={{ color: '#dc2626', fontSize: 13, margin: '0 0 12px' }}>{error}</p>
             )}
 
             <div className="fs-confirm-actions">

@@ -1,23 +1,22 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../supabase';
+import { dealersWithStock } from '../aircraftQuery';
 
 // Public-read of verified dealers — used by /dealers + the Home rail.
 
-export function useDealers() {
-  const [dealers, setDealers] = useState([]);
-  const [loading, setLoading] = useState(true);
+// `initial` is the list the server already rendered; when present the hook
+// starts populated and makes no request.
+export function useDealers(initial = null) {
+  const [dealers, setDealers] = useState(initial || []);
+  const [loading, setLoading] = useState(!initial);
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    if (initial) return undefined;
     let cancelled = false;
     async function fetch() {
       try {
-        const { data, error: err } = await supabase
-          .from('dealers')
-          .select('*')
-          .eq('verified', true)
-          .order('rating', { ascending: false });
-        if (err) throw err;
+        const data = await dealersWithStock(supabase);
         if (cancelled) return;
         setDealers(data || []);
       } catch (err) {
@@ -29,15 +28,13 @@ export function useDealers() {
     }
     fetch();
     return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return { dealers, loading, error };
 }
 
-// Single-row fetch by id — used by FlightSalesApp's mount-time fallback
-// and its popstate handler (browser back/forward into /dealers/:id).
-// Centralised here so both call sites share one query shape instead of
-// duplicating it inline.
+// Single-row fetch by id.
 export async function fetchDealerById(id) {
   const { data } = await supabase
     .from('dealers')
