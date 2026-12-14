@@ -111,6 +111,17 @@ first. Each is idempotent and safe to re-run.
 | `2026_12_23_delivery_summary.sql` | Staff-only seller email queue counts |
 | `2026_12_24_dealer_import.sql` | Transactional dealership check during bulk import |
 | `2026_12_25_mail_outcomes.sql` | Restricted delivery events, mailbox holds and buyer request checks |
+| `2026_12_26_intake_windows.sql` | Review deadlines, launch count horizon and version-checked decisions |
+| `2026_12_27_paused_seller.sql` | Reconfirmation, sale and withdrawal of transferred aircraft while paused |
+| `2026_12_28_public_expiry.sql` | Enforce public expiry before the daily archive, including search counts |
+
+Before deploying the integrated application, include active inventory without
+an expiry in the owner-approved read-only review. The new application and
+database hide undated and expired active aircraft from public results.
+Owners and admins retain access. Resolve legacy cases individually with
+the seller under separate approval. Never invent renewal dates to keep
+inventory visible. Check fresh requests on each host, including sold
+links, and watch database read volume on listing and dealer pages.
 
 There is no migration ledger in the database. If you are unsure whether a
 file has been applied, re-run it. After the last migration, run the read-only checks
