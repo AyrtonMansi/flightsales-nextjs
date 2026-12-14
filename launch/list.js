@@ -49,8 +49,87 @@
   form.addEventListener('input', ({target}) => {
     if (target.hasAttribute('aria-invalid')) fieldError(target, '');
     if (target === fields.description) updateCount();
-    if (pages[0].contains(target)) changed();
+    if (target === fields.rego) {
+      byId('rego-note').textContent = '';
+      resetSuggestions();
+    }
+    if (pages.slice(0,4).some(page => page.contains(target))) changed();
   });
+
+  const identityFields = ['manufacturer','model','year','category'];
+  const suggestions = new Map();
+  let lookup;
+  function resetSuggestions() {
+    for (const [key,value] of suggestions) {
+      if (fields[key].value === value) fields[key].value = '';
+    }
+    suggestions.clear();
+    byId('match-note').textContent = 'Check the make, model and year against your records.';
+  }
+  function registration() {
+    const raw = fields.rego.value.trim().toUpperCase();
+    const match = /^(?:VH[ -]?)?([A-Z0-9]{3})$/.exec(raw);
+    return match ? 'VH-' + match[1] : raw;
+  }
+  function manual() {
+    lookup?.abort();
+    fields.rego.value = registration();
+    if (readDetails()) showStep(1);
+  }
+  byId('manual').onclick = manual;
+  async function lookupRegistration() {
+    const rego = registration();
+    const note = byId('rego-note');
+    if (!/^VH-[A-Z0-9]{3}$/.test(rego)) {
+      note.textContent = 'Enter an Australian registration like VH-ABC, or choose Enter manually to continue.';
+      fields.rego.focus();
+      return;
+    }
+    fields.rego.value = rego;
+    const controller = new AbortController();
+    lookup = controller;
+    const timer = setTimeout(() => controller.abort('timeout'), 6000);
+    next.disabled = fields.rego.disabled = true;
+    next.textContent = 'Looking up…';
+    note.textContent = '';
+    try {
+      // Only an initial is sent. The exact match runs locally in this browser.
+      const result = await fetch('/registry/'+rego[3]+'.json', {signal:controller.signal,credentials:'omit'});
+      if (!result.ok) throw new Error();
+      const {aircraft,date} = await result.json();
+      if (lookup !== controller || step !== 0 || controller.signal.aborted) return;
+      const age = (Date.now()-Date.parse(date+'T00:00:00Z'))/86400000;
+      if (!Number.isFinite(age) || age > 31 || age < -1) throw new Error();
+      const record = aircraft[rego.slice(3)];
+      if (!record) {
+        note.textContent = 'No match in this register. Check the rego or enter the details manually.';
+        return;
+      }
+      const [manufacturer,model,year,category] = record;
+      const values = {manufacturer,model,year,category};
+      const conflicts = identityFields.some(k=>values[k] && fields[k].value && String(values[k])!==fields[k].value);
+      if (conflicts && !confirm('Replace existing aircraft details with the CASA suggestions?')) return;
+      for (const key of identityFields) {
+        const value = values[key];
+        if (!value) continue;
+        fields[key].value = String(value);
+        suggestions.set(key,fields[key].value);
+        if (fields[key].hasAttribute('aria-invalid')) fieldError(fields[key],'');
+      }
+      changed();
+      byId('match-note').textContent = rego+' · CASA register dated '+new Date(date+'T00:00:00Z').toLocaleDateString('en-AU',{day:'numeric',month:'short',year:'numeric'})+'. Check the suggestions and complete any missing fields.';
+      showStep(1);
+    } catch {
+      if (step === 0 && lookup === controller) note.textContent = 'We can’t check the register right now. Enter manually or try again.';
+    } finally {
+      clearTimeout(timer);
+      if (lookup === controller) {
+        lookup = null;
+        next.disabled = fields.rego.disabled = false;
+        if (step === 0) next.textContent = 'Look up rego';
+      }
+    }
+  }
 
   function readDetails() {
     const value = key => fields[key].value.trim();
@@ -79,10 +158,12 @@
     if (value('description').length < 20 || value('description').length > 4000) {
       errors.description = 'Write a description of 20 to 4,000 characters.';
     }
-    if (Object.keys(errors).length) {
-      showStep(0);
-      for (const [key, message] of Object.entries(errors)) fieldError(fields[key], message);
-      pages[0].querySelector('[aria-invalid]').focus();
+    const invalid = Object.keys(errors).filter(key=>step >= 4 || pages[step].contains(fields[key]));
+    if (invalid.length) {
+      const page = pages.findIndex(p=>p.contains(fields[invalid[0]]));
+      if (page !== step) showStep(page);
+      for (const key of invalid) fieldError(fields[key], errors[key]);
+      fields[invalid[0]].focus();
       return null;
     }
     return {
@@ -165,7 +246,7 @@
   }
 
   async function addPhotos(files) {
-    if (!files.length || processing || sending || step !== 1) return;
+    if (!files.length || processing || sending || step !== 4) return;
     const current = session;
     processing = true;
     byId('list-fields').disabled = true;
@@ -243,8 +324,11 @@
       else marker.removeAttribute('aria-current');
     });
     byId('list-back').hidden = step === 0;
-    next.textContent = ['Continue to photos', 'Review listing', window.launchSeller?.preparing ? 'Save draft on this device' : 'Secure free listing'][step];
-    byId('draft-save').hidden = step === 2 && window.launchSeller?.preparing;
+    byId('manual').hidden = step !== 0;
+    byId('casa-credit').hidden = step > 1;
+    const finalAction = window.launchSeller?.canLogin ? 'Save and sign in' : window.launchSeller?.preparing ? 'Save draft on this device' : 'Secure free listing';
+    next.textContent = ['Look up rego','Continue to hours','Continue to sale','Continue to photos','Review listing',finalAction][step];
+    byId('draft-save').hidden = step === 5 && window.launchSeller?.preparing;
     fields.authority.closest('label').hidden = !!window.launchSeller?.preparing;
     if (!wizard.hidden) {
       pages[step].querySelector('h2').focus({preventScroll:true});
@@ -303,7 +387,7 @@
   }
   window.addEventListener('launch:ready', refreshDrafts);
   if (!wizard.hidden) refreshDrafts();
-  const controls = [...pages[0].querySelectorAll('[name]')];
+  const controls = pages.slice(0,4).flatMap(page=>[...page.querySelectorAll('[name]')]);
   restore.onclick = () => {
     if (!available || writing || sending || processing) return;
     if ((photos.length || controls.some(c => c.value)) && !confirm('Replace your current work with the saved draft?')) return;
@@ -312,10 +396,13 @@
     savedKey = draft.key;
     savedVersion = draft.version;
     draftId = draft.id;
+    for (const [name,value] of (draft.suggestions || [])) if (identityFields.includes(name)) suggestions.set(name,value);
     for (const c of controls) c.value = draft.values[c.name] ?? '';
     for (const p of draft.photos) photos.push({...p, url:URL.createObjectURL(p.blob)});
     updateCount();
     renderPhotos(false);
+    showStep(Math.min(5, draft.step || 0));
+    if (step === 5) { const details = readDetails(); if (details) review(details); }
     draftNote.textContent = 'Draft restored. Check your details and photos before submitting.';
   };
   remove.onclick = async () => {
@@ -337,6 +424,7 @@
     try {
       const draft = {
         key, time:Date.now(), version:crypto.randomUUID(), id:draftId ??= crypto.randomUUID(),
+        step, suggestions:[...suggestions],
         values:Object.fromEntries(controls.map(c => [c.name, c.value])),
         photos:photos.map(({blob,hash}) => ({blob,hash}))
       };
@@ -345,6 +433,7 @@
       savedKey = key;
       savedVersion = draft.version;
       draftNote.textContent = 'Draft saved in this browser. Your listing has not been submitted or reserved.';
+      return true;
     } catch {
       draftNote.textContent = 'Couldn’t save your draft. Check storage space and any other open tabs. Your work is still in this tab.';
     } finally {
@@ -356,6 +445,11 @@
 
   function clearDraft() {
     session++;
+    lookup?.abort();
+    lookup = null;
+    fields.rego.disabled = next.disabled = false;
+    resetSuggestions();
+    byId('rego-note').textContent='';
     savedKey = savedVersion = null;
     byId('draft-message').textContent = '';
     refreshDrafts();
@@ -423,19 +517,22 @@
   form.addEventListener('submit', e => {
     e.preventDefault();
     if (wizard.hidden || form.hidden || sending || processing || writing) return;
+    if (step === 0) return lookupRegistration();
     const details = readDetails();
     if (!details) return;
-    if (step === 0) return showStep(1);
+    if (step < 4) return showStep(step+1);
     if (!photos.length) {
       byId('photo-error').textContent = 'Add at least one photo before reviewing your listing.';
       choose.focus();
       return;
     }
-    if (step === 1) {
+    if (step === 4) {
       review(details);
-      return showStep(2);
+      return showStep(5);
     }
-    if (window.launchSeller?.preparing) return saveDraft();
+    if (window.launchSeller?.preparing) return saveDraft().then(saved=>{
+      if (saved && window.launchSeller.canLogin) window.launchSeller.signIn();
+    });
     if (!details.authority) {
       fieldError(fields.authority, 'Confirm you have permission to list this aircraft and its photos.');
       fields.authority.focus();

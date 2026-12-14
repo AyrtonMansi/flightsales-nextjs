@@ -84,7 +84,7 @@
       if(logout) logout.disabled=false;
     }
   }
-  window.launchSeller={submit, get sellerId(){return active?.id;}, get preparing(){return offline;}};
+  window.launchSeller={submit, get sellerId(){return active?.id;}, get preparing(){return offline;}, get canLogin(){return offline && !!panel.querySelector('.account-row button, #sign-in');}, signIn(){panel.querySelector('.account-row button')?.click();panel.scrollIntoView({block:'start'});}};
   function enableWizard() {
     wizard.hidden=false;
     window.dispatchEvent(new Event('launch:ready'));
@@ -153,7 +153,10 @@
     refresh();
   }
   function login(siteKey) {
-    panel.innerHTML='<form id="sign-in"><h2>Start with your email</h2><p>We’ll send a secure link to sign in or create your seller account. Open it in this browser to continue.</p><label>Email address<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label><label>Selling as<select name="kind"><option value="private">Private owner</option><option value="business">Dealer or broker</option></select></label><div id="human"></div><div role="status"></div><button class="pill" type="submit" disabled>Email me a sign-in link</button><p class="privacy">We use your email to manage your account and listing. Your ad stays private until approved for publication. Signing in does not subscribe you to marketing.</p></form>';
+    panel.tabIndex=-1;
+    panel.focus();
+
+    panel.innerHTML='<form id="sign-in"><h2>Start with your email</h2><p>We’ll send a secure link to sign in or create your seller account. Save your draft first. Open the link in this browser, then resume your draft.</p><label>Email address<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label><label>Selling as<select name="kind"><option value="private">Private owner</option><option value="business">Dealer or broker</option></select></label><div id="human"></div><div role="status"></div><button class="pill" type="submit" disabled>Email me a sign-in link</button><p class="privacy">We use your email to manage your account and listing. Your ad stays private until approved for publication. Signing in does not subscribe you to marketing.</p></form>';
     const form=panel.querySelector('form');
     const button=form.querySelector('button');
     let widget;
@@ -194,14 +197,19 @@
       if(params.has('error')) throw new Error(why.expired);
       const result=await request('account',code?{action:'exchange',code}:undefined);
       if (result.user) showUser(result.user);
-      else if (result.siteKey) login(result.siteKey);
+      else if (result.siteKey) {
+        offline=true;
+        panel.innerHTML='<div class="account-row"><span>Start now and sign in before submitting.</span><button class="plain" type="button">Sign in</button></div>';
+        panel.querySelector('button').onclick=()=>login(result.siteKey);
+        enableWizard();
+      }
       else throw new Error(why.unavailable);
     } catch(e) {
       if (!code && !params.has('error') && (!e.code || ['preview','unavailable'].includes(e.code))) {
         offline=true;
         const preview=e.code==='preview' || ['localhost','127.0.0.1'].includes(location.hostname);
-        panel.innerHTML='<strong></strong><p>Save your details and photos in this browser. When sign-in is available, come back here, sign in and resume your draft. Only a submission reference secures your free listing.</p><button type="button" class="plain">Check sign-in availability</button>';
-        panel.querySelector('strong').textContent=preview?'Form preview · Use sample details only':'Drafts only · Submissions are temporarily closed';
+        panel.innerHTML='<details><summary></summary><p>Save a draft in this browser, then return here and sign in when submissions open. Your free listing is secured once you submit and receive a reference.</p><button type="button" class="plain">Check sign-in availability</button></details>';
+        panel.querySelector('summary').textContent=preview?'Form preview · Use sample details only':'Drafts only · Submissions are temporarily closed';
         panel.querySelector('button').onclick=()=>{
           if (window.confirm('Reload to check sign-in? Save your draft first to keep your work.')) location.reload();
         };

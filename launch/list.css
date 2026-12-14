@@ -79,3 +79,40 @@ footer.wide { border-top: 1px solid var(--line); }
 #draft-message:not(:empty) { font-size:15px; font-weight:600; color:#16597e; }
 
 .draft-resume:has(button:not([hidden])) { display:flex; align-items:center; flex-wrap:wrap; gap:0 20px; margin:0 0 18px; }
+#account:has(>details:only-child) { padding:0 17px; border:0; border-radius:13px; }
+#account>details:only-child summary { padding:13px 0; color:#1f526e; font-size:14px; line-height:1.5; }
+#account>details:only-child[open] { padding-bottom:12px; }
+.list-intro { margin-bottom:20px; }
+.list-intro h1 { font-size:clamp(40px,5.2vw,58px); }
+.list-intro p:last-child { margin-top:10px; }
+.list-page { max-width:710px; margin-top:clamp(28px,4vw,52px); }
+#list-steps li { font-size:14px; gap:6px; }
+#list-steps li::before { width:24px; height:24px; }
+#list-steps li[aria-current] { border-color:#1688ca; }
+#registration input { font-size:21px; letter-spacing:.045em; font-weight:550; }
+#registration #rego-hint { display:block; margin-top:8px; line-height:1.5; }
+#wizard #rego-note:not(:empty) { color:#924619; margin-top:12px; }
+#wizard .attribution { margin-top:20px; font-size:12px; }
+.attribution a { text-decoration:underline; text-underline-offset:2px; }
+#manual { color:#155a84; }
+.edit-links { display:flex; flex-wrap:wrap; gap:0 20px; margin-bottom:12px; }
+.edit-links button { min-height:44px; font-size:14px; color:#155a84; }
+.list-actions:has(#manual:not([hidden])) { margin-top:22px; padding-top:0; border:0; }
+@media(max-width:760px){
+  #list-steps { gap:5px; }
+  #list-steps li { font-size:0; justify-content:center; }
+  #list-steps li[aria-current] { flex:2.6; font-size:13px; }
+  #list-steps li::before { height:21px; width:21px; font-size:12px; flex:none; }
+  #list-steps li:not([aria-current]) { gap:0; }
+  .list-actions .pill { padding:14px 18px; font-size:14px; }
+  #manual { font-size:14px; }
+  #wizard h2 { font-size:clamp(26px,6vw,32px); }
+}
+@media(max-width:375px){
+  .list-actions:has(#manual:not([hidden])) { flex-direction:column-reverse; align-items:stretch; }
+  .list-actions:has(#manual:not([hidden])) .pill { margin:0; }
+}
+
+.list-page .list-intro { margin-bottom:20px; }
+#wizard .draft-controls p {font-size:13px;}
+#wizard #draft-message:not(:empty) {color:#16597e;font-size:15px;}

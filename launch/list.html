@@ -23,7 +23,7 @@
   <div class="list-intro">
     <p class="eyebrow"><i></i>Free at launch</p>
     <h1>List your <em>aircraft.</em></h1>
-    <p>Prepare your listing now. We’ll review it before it goes public at launch. No payment details needed.</p>
+    <p>No listing fee or card details. Approved listings go live at launch.</p>
   </div>
   <noscript>Enable JavaScript to sign in and prepare your aircraft listing.</noscript>
   <section id="account"></section>
@@ -32,13 +32,24 @@
       <div class="draft-resume"><button type="button" class="plain" id="draft-restore" hidden>Resume draft</button>
           <button type="button" class="plain" id="draft-delete" hidden>Delete saved copy</button></div>
       <ol id="list-steps" aria-label="Listing progress">
-        <li aria-current="step">Details</li><li>Photos</li><li>Review</li>
+        <li aria-current="step">Rego</li><li>Aircraft</li><li>Hours</li><li>Sale</li><li>Photos</li><li>Review</li>
       </ol>
       <fieldset id="list-fields">
         <legend class="visually-hidden">Free launch listing</legend>
-        <section id="list-details" class="list-step">
-          <h2 tabindex="-1">Aircraft details</h2>
-          <p>Complete all fields unless marked optional.</p>
+        <section id="registration" class="list-step">
+          <h2 tabindex="-1">What’s your aircraft’s rego?</h2>
+          <p>Look up an Australian registration to fill in the aircraft details, or enter them yourself.</p>
+          <div class="list-grid">
+            <label class="list-wide">Aircraft registration
+              <input name="rego" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="VH-ABC" aria-describedby="rego-hint rego-note">
+              <span id="rego-hint">Enter the full registration or just the last three letters or numbers.</span>
+            </label>
+          </div>
+          <p id="rego-note" role="status"></p>
+        </section>
+        <section id="list-details" class="list-step" hidden>
+          <h2 tabindex="-1">Which aircraft are you selling?</h2>
+          <p id="match-note" role="status">Check the make, model and year against your records.</p>
           <div class="list-grid">
             <label>Manufacturer
               <input name="manufacturer" required maxlength="80" placeholder="Cessna" list="list-makes">
@@ -46,11 +57,22 @@
             </label>
             <label>Model<input name="model" required maxlength="80" placeholder="182 Skylane"></label>
             <label>Aircraft type<select name="category" required><option value="">Select type</option></select></label>
-            <label>Condition<select name="condition" required><option value="">Select condition</option></select></label>
             <label>Year of manufacture<input name="year" type="number" inputmode="numeric" min="1903" required placeholder="2008"></label>
-            <label>Registration <span>(optional)</span><input name="rego" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="VH-ABC"></label>
+          </div>
+        </section>
+        <section id="list-hours" class="list-step" hidden>
+          <h2 tabindex="-1">Condition and hours</h2>
+          <p>Use the latest logbook figures. Leave engine hours blank if they don’t apply.</p>
+          <div class="list-grid">
+            <label class="list-wide">Condition<select name="condition" required><option value="">Select condition</option></select></label>
             <label>Total airframe hours<input name="ttaf" type="number" inputmode="decimal" min="0" max="999999.99" step="0.01" required placeholder="1250.5"></label>
             <label>Engine hours <span>(optional)</span><input name="eng_hours" type="number" inputmode="decimal" min="0" max="999999.99" step="0.01" placeholder="250.5"></label>
+          </div>
+        </section>
+        <section id="list-sale" class="list-step" hidden>
+          <h2 tabindex="-1">Price and location</h2>
+          <p>Tell buyers where to find the aircraft and what makes it worth a closer look.</p>
+          <div class="list-grid">
             <label>City or town<input name="city" required maxlength="80" placeholder="Toowoomba"></label>
             <label>State or territory<select name="state" required><option value="">Select location</option></select></label>
             <label>Asking price (AUD)<input name="price" required inputmode="numeric" maxlength="15" placeholder="250,000"></label>
@@ -78,10 +100,11 @@
         </section>
         <section id="list-review" class="list-step" hidden>
           <h2 tabindex="-1">Review your listing</h2>
-          <div class="review-title"><h3 id="review-name"></h3><button class="plain" type="button" data-edit="0">Edit details</button></div>
+          <div class="review-title"><h3 id="review-name"></h3><button class="plain" type="button" data-edit="1">Edit details</button></div>
           <dl id="review-details"></dl>
+          <div class="edit-links"><button class="plain" type="button" data-edit="0">Edit rego</button><button class="plain" type="button" data-edit="2">Edit hours</button><button class="plain" type="button" data-edit="3">Edit sale details</button></div>
           <p id="review-description"></p>
-          <div class="review-title"><h3>Photos</h3><button class="plain" type="button" data-edit="1">Edit photos</button></div>
+          <div class="review-title"><h3>Photos</h3><button class="plain" type="button" data-edit="4">Edit photos</button></div>
           <ol id="review-photos" class="photo-grid" aria-label="Photos in listing order"></ol>
           <label class="list-authority">
             <input type="checkbox" name="authority" required>
@@ -92,11 +115,13 @@
         </section>
         <div class="list-actions">
           <button type="button" class="plain" id="list-back" hidden>Back</button>
-          <button type="submit" class="pill" id="list-next">Continue to photos</button>
+          <button type="button" class="plain" id="manual">Enter manually</button>
+          <button type="submit" class="pill" id="list-next">Look up rego</button>
         </div>
+        <p class="attribution" id="casa-credit">Aircraft specifications adapted from the <a href="https://www.casa.gov.au/aircraft/aircraft-registration/data-files-registered-aircraft" target="_blank" rel="noopener noreferrer">Civil Aviation Safety Authority</a> under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. A match does not verify ownership.</p>
         <div class="draft-controls">
           <button type="button" class="plain" id="draft-save">Save draft on this device</button>
-          <p>Only save on a private device. Anyone using this browser could access saved details and photos. Clearing site data removes them.</p>
+          <p>Use a private device. Anyone using this browser can access saved drafts. Clearing site data removes them.</p>
           <p role="status" id="draft-message"></p>
         </div>
       </fieldset>

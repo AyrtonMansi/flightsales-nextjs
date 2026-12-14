@@ -1,0 +1,5 @@
+# Aircraft specification suggestions
+
+Use the [CASA published register](https://www.casa.gov.au/aircraft/aircraft-registration/data-files-registered-aircraft) under the [CASA copyright conditions](https://www.casa.gov.au/about-us/about-website/copyright). Download acrftreg.zip to a private temporary location outside the checkout. Run `python3 scripts/launch/casa.py /path/to/acrftreg.zip`. Check date, plausible row count and changes to the column allowlist. Do not retain the raw download with deployment artefacts. Only the projected files in launch/registry may ship.
+
+Refresh weekly and before launch. Recheck the source format, usage terms and counts each time. The browser requests a single prefix file only on demand. The register date travels with the suggestions. Manual entry remains available if data is missing, older than 31 days or conflicting. The facts are suggestions and sellers must check them. Omit uncertain categories. Recheck current registration and authority independently at moderation. Never use this material for contacting owners, lead generation, inventory imports or launch counts.

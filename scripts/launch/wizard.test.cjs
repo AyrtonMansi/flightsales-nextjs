@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const { createHash } = require('node:crypto');
 const { chromium } = require('@playwright/test');
 
-const types = { html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2' };
+const types = { json:'application/json', html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2' };
 const seller = { id:'synthetic-owner', email:'owner@example.test', needsAbn:false };
 
 function mockService() {
@@ -26,7 +26,7 @@ function mockService() {
           return json({listings:receipts});
         }
         if (pathname === '/favicon.ico') return res.writeHead(204).end();
-        assert.match(pathname, /^\/(?:(?:account|list|style)\.(?:html|css|js)|assets\/[a-z-]+\.(?:woff2|svg))$/);
+        assert.match(pathname, /^\/(?:(?:account|list|style)\.(?:html|css|js)|registry\/[A-Z0-9]\.json|assets\/[a-z-]+\.(?:woff2|svg))$/);
         const file = await fs.readFile(path.join(__dirname, '../../launch', pathname));
         res.writeHead(200, {'Content-Type':types[pathname.split('.').pop()]}).end(file);
         return;
@@ -108,17 +108,23 @@ test('signed-in seller can retry a photo failure and recover a lost receipt with
   await page.goto(origin + '/list.html');
   await find('#owner').waitFor();
   assert.equal(await find('#owner').textContent(), seller.email);
+  await find('#manual').click();
   await next();
   assert(await find('[name=manufacturer][aria-invalid]').isVisible());
   const info = {
     manufacturer:'Cessna', model:'182', year:'2016', city:'Brisbane', ttaf:'830.75',
     price:'$280,000', description:'Synthetic aircraft with a recently refurbished cabin.'
   };
-  async function fillDetails() {
-    for (const [name,value] of Object.entries(info)) await field(name).fill(value);
-    for (const [name,value] of Object.entries({category:'Single Engine Piston',condition:'Pre-Owned',state:'QLD'})) {
-      await field(name).selectOption(value);
-    }
+  async function fillDetails(engine='') {
+    for(const key of ['manufacturer','model','year']) await field(key).fill(info[key]);
+    await field('category').selectOption('Single Engine Piston');
+    await next();
+    await field('condition').selectOption('Pre-Owned');
+    await field('ttaf').fill(info.ttaf);
+    if (engine) await field('eng_hours').fill(engine);
+    await next();
+    await field('state').selectOption('QLD');
+    for(const key of ['city','description','price']) await field(key).fill(info[key]);
   }
   await fillDetails();
   await checkFit();
@@ -178,9 +184,9 @@ test('signed-in seller can retry a photo failure and recover a lost receipt with
   await find('#list-another').click();
   await page.setViewportSize({width:1280,height:900});
   assert.equal(await field('manufacturer').inputValue(),'');
-  await fillDetails();
-  await field('eng_hours').fill('0');
   await field('rego').fill('vh-abc');
+  await find('#manual').click();
+  await fillDetails('0');
   await next();
   await find('#list-files').setInputFiles(small);
   await find('#chosen-photos img').waitFor();
@@ -194,6 +200,7 @@ test('signed-in seller can retry a photo failure and recover a lost receipt with
   assert.equal(api.receipts[1].details.rego,'VH-ABC');
   await checkFit();
   await find('#list-another').click();
+  await find('#manual').click();
   await field('manufacturer').fill('Temporary draft');
   await find('#logout').click();
   await page.waitForFunction(() => !document.querySelector('[name=manufacturer]').value);
@@ -221,16 +228,25 @@ test('a seller can prepare photos offline, sign in later and recover the draft w
   const next = () => find('#list-next').click();
   await page.goto(origin + '/list.html');
   await find('#wizard').waitFor();
+  await find('#manual').click();
   await find('[name=manufacturer]').fill('Cessna');
   await find('#draft-save').click();
   await find('#draft-restore').waitFor();
   await page.reload();
   await find('#draft-restore').click();
   assert.equal(await find('[name=manufacturer]').inputValue(),'Cessna');
-  for(const [key,value] of Object.entries({model:'182',city:'Brisbane',year:'2008',ttaf:'100.5',eng_hours:'0',price:'210000',description:'Synthetic aircraft for a local draft test.'})) {
-    await find('[name='+key+']').fill(value);
-  }
-  for(const [key,value] of Object.entries({category:'Single Engine Piston',condition:'Pre-Owned',state:'QLD'})) await find('[name='+key+']').selectOption(value);
+  await find('[name=model]').fill('182');
+  await find('[name=year]').fill('2008');
+  await find('[name=category]').selectOption('Single Engine Piston');
+  await next();
+  await find('[name=ttaf]').fill('100.5');
+  await find('[name=eng_hours]').fill('0');
+  await find('[name=condition]').selectOption('Pre-Owned');
+  await next();
+  await find('[name=city]').fill('Brisbane');
+  await find('[name=price]').fill('210000');
+  await find('[name=description]').fill('Synthetic aircraft for a local draft test.');
+  await find('[name=state]').selectOption('QLD');
   await next();
   await find('#list-files').setInputFiles(await syntheticPhoto(page,900));
   await find('#chosen-photos img').waitFor();
@@ -248,9 +264,8 @@ test('a seller can prepare photos offline, sign in later and recover the draft w
   await find('#draft-restore').click();
   assert.equal(await find('[name=ttaf]').inputValue(),'100.5');
   assert.equal(await find('[name=eng_hours]').inputValue(),'0');
-  await next();
-  await find('#chosen-photos img').evaluate(image=>image.decode());
-  await next();
+  await find('#list-review').waitFor();
+  await find('#review-photos img').evaluate(image=>image.decode());
   assert.equal(await find('[name=authority]').isChecked(),false);
   page.once('dialog',dialog=>dialog.accept());
   await find('#draft-delete').click();
@@ -259,5 +274,54 @@ test('a seller can prepare photos offline, sign in later and recover the draft w
   await find('#owner').waitFor();
   assert.equal(await find('[name=manufacturer]').inputValue(),'');
   assert.equal(await find('#draft-restore').isVisible(),false);
+  assert.deepEqual(api.errors,[]);
+});
+
+test('registration suggestions use the first character only, can be corrected and fall back gracefully',async t=>{
+  const api=mockService();
+  await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>api.server.close());
+  const origin='http://127.0.0.1:'+api.server.address().port;
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:375,height:812}});
+  page.setDefaultTimeout(6500);
+  const resources=[];
+  await page.route('**/*', route=>{
+    const url=new URL(route.request().url());
+    if (url.origin!==origin) return route.abort();
+    if (url.pathname.startsWith('/registry/')) {
+      resources.push(url.pathname+url.search);
+      if (url.pathname==='/registry/D.json') return route.fulfill({json:{
+        date:new Date().toISOString().slice(0,10),aircraft:{DM1:['Cessna','150E',1964,'Single Engine Piston',726]}
+      }});
+      if (url.pathname==='/registry/F.json') return route.abort();
+      return route.fulfill({json:{date:'2020-01-01',aircraft:{}}});
+    }
+    return route.continue();
+  });
+  await page.goto(origin+'/list.html');
+  const rego=page.locator('[name=rego]'), make=page.locator('[name=manufacturer]');
+  await rego.fill('dm1');
+  await rego.press('Enter');
+  await make.waitFor();
+  assert.equal(await make.inputValue(),'Cessna');
+  assert.equal(await page.locator('[name=model]').inputValue(),'150E');
+  assert.equal(await page.locator('[name=year]').inputValue(),'1964');
+  assert.equal(await page.locator('[name=category]').inputValue(),'Single Engine Piston');
+  assert.equal(await rego.inputValue(),'VH-DM1');
+  await page.locator('#list-back').click();
+  await rego.fill('VH-F00');
+  await page.locator('#list-next').click();
+  await page.getByText(/can’t check the register/).waitFor();
+  assert.equal(await make.inputValue(),'');
+  await rego.fill('VH-A00');
+  await page.locator('#list-next').click();
+  await page.getByText(/can’t check the register/).waitFor();
+  assert.deepEqual(resources,['/registry/D.json','/registry/F.json','/registry/A.json']);
+  await page.locator('#manual').click();
+  await make.fill('Piper');
+  assert.equal(await make.inputValue(),'Piper');
+  assert.equal(api.begins.length,0);
   assert.deepEqual(api.errors,[]);
 });
