@@ -515,6 +515,156 @@ test('a returning seller can recover the signed-out aircraft and photos alongsid
   assert.deepEqual(api.errors,[]);
 });
 
+test('a signed-in save claims only the resumed guest draft and rolls back both slots on conflicts', async t => {
+  const api = mockService();
+  await new Promise(resolve => api.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => api.server.close());
+  const origin = 'http://127.0.0.1:' + api.server.address().port;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext({viewport:{width:320,height:740}, serviceWorkers:'block'});
+  context.setDefaultTimeout(10000);
+  const guest = await context.newPage();
+  const owner = await context.newPage();
+  let signedOut = false;
+  await context.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/api/account') {
+      if (req.method() === 'POST') {
+        assert.equal(req.postDataJSON().action, 'logout');
+        signedOut = true;
+        return route.fulfill({json:{ok:true}});
+      }
+      if (signedOut || req.frame().page() === guest) return route.fulfill({json:{siteKey:true}});
+    }
+    return route.continue();
+  });
+  const save = async (page, rego) => {
+    await page.locator('[name=rego]').fill(rego);
+    await page.locator('#draft-save').press('Enter');
+    await page.getByText(/Draft saved in this browser/).waitFor();
+    await page.locator('#draft-restore').waitFor();
+  };
+  const slots = () => owner.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('flight-sales-drafts', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const read = db.transaction('aircraft').objectStore('aircraft').getAll();
+      read.onsuccess = () => resolve(Object.fromEntries(read.result.map(row => [row.key, row.values.rego])));
+      read.onerror = () => reject(read.error);
+      db.close();
+    };
+  }));
+  const editGuest = async () => {
+    await owner.reload();
+    await owner.getByRole('button', {name:/Resume signed-out draft/}).press('Enter');
+    await owner.getByRole('button', {name:/Resume signed-in draft/}).waitFor();
+    await owner.locator('[name=rego]').fill('VH-NEW');
+  };
+  const move = async accept => {
+    owner.once('dialog', d => accept ? d.accept() : d.dismiss());
+    await owner.locator('#draft-save').press('Enter');
+  };
+  await owner.goto(origin + '/list.html');
+  await save(owner, 'VH-OLD');
+  await guest.goto(origin + '/list.html');
+  await save(guest, 'VH-AAA');
+  await editGuest();
+  await move(false);
+  assert.deepEqual(await slots(), {guest:'VH-AAA', [seller.id]:'VH-OLD'});
+
+  // Another tab changed the source after the seller opened it.
+  await guest.reload();
+  await guest.locator('#draft-restore').press('Enter');
+  await save(guest, 'VH-BBB');
+  await move(true);
+  await owner.getByText(/Couldn’t save your draft/).waitFor();
+  assert.deepEqual(await slots(), {guest:'VH-BBB', [seller.id]:'VH-OLD'});
+
+  // A newer signed-in draft also wins if the destination changed in another tab.
+  await editGuest();
+  const other = await context.newPage();
+  await other.goto(origin + '/list.html');
+  await other.getByRole('button', {name:/Resume signed-in draft/}).press('Enter');
+  await save(other, 'VH-ALT');
+  await other.close();
+  await move(true);
+  await owner.getByText(/Couldn’t save your draft/).waitFor();
+  assert.deepEqual(await slots(), {guest:'VH-BBB', [seller.id]:'VH-ALT'});
+
+  // A failure after the account write must roll back the deletion too.
+  await editGuest();
+  await owner.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      IDBObjectStore.prototype.put = put;
+      const request = put.apply(this, args);
+      request.addEventListener('success', () => this.transaction.abort(), {once:true});
+      return request;
+    };
+  });
+  await move(true);
+  await owner.getByText(/Couldn’t save your draft/).waitFor();
+  assert.deepEqual(await slots(), {guest:'VH-BBB', [seller.id]:'VH-ALT'});
+  await owner.getByRole('button', {name:/Resume signed-in draft/}).waitFor();
+  await move(true);
+  await owner.getByText(/Draft saved in this browser/).waitFor();
+  assert.deepEqual(await slots(), {[seller.id]:'VH-NEW'});
+  await owner.locator('#logout').press('Enter');
+  await owner.locator('#account .account-row button').waitFor();
+  assert.equal(await owner.locator('[name=rego]').inputValue(), '');
+  assert.equal(await owner.locator('#draft-restore').isVisible(), false);
+  assert.equal(api.begins.length, 0);
+  assert.deepEqual(api.errors, []);
+});
+
+test('seller sign-in waits for a fresh check before retry and focuses the email instructions', async t => {
+  const api = mockService();
+  await new Promise(resolve => api.server.listen(0, '127.0.0.1', resolve));
+  t.after(() => api.server.close());
+  const origin = 'http://127.0.0.1:' + api.server.address().port;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:740}, serviceWorkers:'block'});
+  page.setDefaultTimeout(10000);
+  let attempts = 0;
+  await page.route('**/*', route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin === 'https://challenges.cloudflare.com') return route.fulfill({
+      contentType:'text/javascript',
+      body:`window.turnstile = {
+        render(element, options) { window.finishTestCheck = options.callback; options.callback(); return 1 },
+        reset() {}, remove() {}, getResponse() { return 'synthetic' }
+      }`
+    });
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname !== '/api/account') return route.continue();
+    if (req.method() === 'GET') return route.fulfill({json:{siteKey:true}});
+    assert.equal(req.postDataJSON().action, 'start');
+    return ++attempts === 1 ? route.fulfill({status:400, json:{error:'challenge'}}) : route.fulfill({json:{ok:true}});
+  });
+  await page.goto(origin + '/list.html');
+  await page.locator('#account .account-row button').press('Enter');
+  const email = page.locator('#sign-in input[name=email]');
+  const send = page.locator('#sign-in button');
+  await email.fill('seller@example.invalid');
+  await send.click();
+  await page.getByText(/Please complete the security check again/).waitFor();
+  assert.equal(await send.isDisabled(), true);
+  await email.press('Enter');
+  assert.equal(attempts, 1);
+  await page.evaluate(() => window.finishTestCheck());
+  await send.press('Enter');
+  await page.locator('#again').waitFor();
+  assert.equal(attempts, 2);
+  assert.equal(await page.locator('#account h2:focus').textContent(), 'Check your inbox');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('#again').evaluate(el => el === document.activeElement), true);
+  assert.deepEqual(api.errors, []);
+});
+
 test('registration suggestions use the first character only, can be corrected and fall back gracefully',async t=>{
   const api=mockService();
   await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));

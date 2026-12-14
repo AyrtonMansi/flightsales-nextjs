@@ -346,7 +346,7 @@
   const ownerKey = () => window.launchSeller?.sellerId || 'guest';
   let savedKey, savedVersion, available = [], writing = false, draftRead = 0;
 
-  function storeDraft(action, key, value, version) {
+  function storeDraft(action, key, value, version, guestVersion) {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open('flight-sales-drafts', 1);
       request.onupgradeneeded = () => request.result.createObjectStore('aircraft');
@@ -359,8 +359,17 @@
         read.onsuccess = () => {
           if (action === 'read') return;
           if ((read.result?.version ?? null) !== (version ?? null)) return tx.abort();
-          if (action === 'delete') store.delete(key);
-          else store.put(value, key);
+          if (action === 'delete') return store.delete(key);
+          if (!guestVersion) return store.put(value, key);
+          // Claim only the guest copy we resumed. Both version checks and
+          // both writes share a transaction, so a conflict or failed save
+          // leaves each browser slot intact.
+          const guest = store.get('guest');
+          guest.onsuccess = () => {
+            if (guest.result?.version !== guestVersion) return tx.abort();
+            store.put(value, key);
+            store.delete('guest');
+          };
         };
         tx.oncomplete = () => resolve(read.result);
         tx.onabort = () => reject(tx.error);
@@ -465,9 +474,16 @@
   }
   async function saveDraft() {
     if (writing || sending || processing) return;
-    const key = savedKey || ownerKey();
+    const key = ownerKey();
+    if (savedKey && savedKey !== 'guest' && savedKey !== key) {
+      draftNote.textContent = 'Sign in to the same account before saving this draft.';
+      return;
+    }
+    const movingGuest = savedKey === 'guest' && key !== 'guest';
     const existing = available.find(draft => draft.key === key);
-    if (existing && !savedVersion && !confirm('Replace the previous saved draft on this device?')) return;
+    if (existing && savedKey !== key && !confirm(movingGuest
+      ? 'Move this draft to your signed-in drafts on this device? This replaces your other signed-in draft and removes this signed-out copy.'
+      : 'Replace the previous saved draft on this device?')) return;
     const current = session;
     writing = true;
     try {
@@ -477,7 +493,8 @@
         values:Object.fromEntries(controls.map(c => [c.name, c.value])),
         photos:photos.map(({blob,hash}) => ({blob,hash}))
       };
-      await storeDraft('save', key, draft, savedVersion || existing?.version);
+      await storeDraft('save', key, draft, savedKey === key ? savedVersion : existing?.version,
+        movingGuest ? savedVersion : undefined);
       if (current !== session) return;
       savedKey = key;
       savedVersion = draft.version;

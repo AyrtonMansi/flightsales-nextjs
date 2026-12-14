@@ -247,16 +247,17 @@
     }
   }
   window.addEventListener('launch:reserved',()=>refresh());
-  const action=(label,fn)=>async event=>{
+  const action=(label,fn,ready=()=>true)=>async event=>{
     event.preventDefault();
     const button=event.currentTarget.querySelector('button[type=submit]')||event.currentTarget;
-    if(button.disabled)return;
+    if(button.disabled || !ready())return;
     const old=button.textContent;
     button.disabled=true;
+    button.setAttribute('aria-busy','true');
     button.textContent=label;
     alertUser('');
     try{ await fn(); } catch(e){ alertUser(e.message); }
-    finally{button.disabled=false;button.textContent=old;}
+    finally{button.removeAttribute('aria-busy');button.disabled=!ready();button.textContent=old;}
   };
   function showUser(user) {
     active=user;
@@ -314,14 +315,19 @@
       label.append(consent,'If I create an account, save the source of this link ('+tag.replaceAll('_',' ')+') with it to help FlightSales measure sign-ups. Optional.');
       form.querySelector('#human').before(label);
     }
-    let widget;
+    let widget, verified=false;
+    const setVerified=value=>{
+      verified=value;
+      button.disabled=!verified || button.hasAttribute('aria-busy');
+      if (verified && form.querySelector('[role=status]').textContent===why.challenge) alertUser('');
+    };
     const display=()=>{
       if(!form.isConnected)return;
       widget=window.turnstile.render('#human',{
         sitekey:siteKey,action:'launch_signup',size:'flexible',
-        callback:()=>{ button.disabled=false; },
-        'expired-callback':()=>{ button.disabled=true; },
-        'error-callback':()=>{button.disabled=true;alertUser(why.challenge);return true;}
+        callback:()=>setVerified(true),
+        'expired-callback':()=>setVerified(false),
+        'error-callback':()=>{setVerified(false);alertUser(why.challenge);return true;}
       });
     };
     if(window.turnstile) display();
@@ -338,10 +344,11 @@
           ...(consent.checked && sources.has(tag) ? {source:tag,sourceConsent:true} : {}),
           challenge:window.turnstile.getResponse(widget)});
         window.turnstile.remove(widget);
-        panel.innerHTML='<h2>Check your inbox</h2><p>Open the latest link on this device in the same browser. If it’s missing, check your junk folder or request another link in a minute.</p><button class="plain" id="again">Back to sign in</button>';
+        panel.innerHTML='<h2 tabindex="-1">Check your inbox</h2><p>Open the latest link on this device in the same browser. If it’s missing, check your junk folder or request another link in a minute.</p><button class="plain" id="again">Back to sign in</button>';
         panel.querySelector('#again').onclick=()=>login(siteKey);
-      }catch(e){window.turnstile.reset(widget);throw e;}
-    });
+        panel.querySelector('h2').focus();
+      }catch(e){setVerified(false);window.turnstile.reset(widget);throw e;}
+    },()=>verified);
   }
   async function start() {
     offline=false; wizard.hidden=true;
