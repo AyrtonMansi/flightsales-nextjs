@@ -1455,6 +1455,24 @@ DECLARE
   owner_type       text;
   owner_role       text;
 BEGIN
+  -- A dealer can lose its verified link between preview and insert. Lock
+  -- the matching profile until the entire statement commits. An invalid
+  -- row aborts all selected rows, including any inserted earlier in the CSV.
+  -- The CSV flag can only restrict. Normal ownership checks still run below.
+  IF NEW.specs->>'bulk_authority' = 'true' AND NOT public.fs_is_privileged() THEN
+    PERFORM 1 FROM public.profiles p
+      WHERE p.id=auth.uid() AND p.id=NEW.user_id AND p.dealer_id=NEW.dealer_id
+        AND p.suspended_at IS NULL AND p.account_type='business'
+        AND (p.role='dealer' OR p.is_dealer) AND p.abn_verified_at IS NOT NULL
+        AND nullif(btrim(p.abn),'') IS NOT NULL AND lower(p.abn_status)='active'
+      FOR SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'dealer_changed' USING ERRCODE='FS409';
+    END IF;
+    IF NEW.specs->'photos_pending' IS DISTINCT FROM 'true'::jsonb THEN
+      RAISE EXCEPTION 'dealer_photo_draft_required' USING ERRCODE='42501';
+    END IF;
+  END IF;
   IF NEW.user_id IS NOT NULL THEN
     SELECT true, p.dealer_id, p.suspended_at, p.abn_verified_at, p.account_type, p.role
       INTO owner_found, owner_dealer_id, owner_suspended, owner_abn_at, owner_type, owner_role

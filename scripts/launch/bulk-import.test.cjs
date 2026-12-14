@@ -31,6 +31,7 @@ const record='1990,Example,Test,$295k,VHABC,Single Engine Piston,Pre-Owned,qld,B
 const input=header+'\n'+record;
 const [row]=csv.rowsToListings(header.split(','),csv.parseCsv(record));
 row._draftId='40000000-0000-4000-8000-000000000001';
+const another={...row,_draftId:'40000000-0000-4000-8000-000000000002',rego:'VH-TST'};
 const profile={account_type:'business', role:'dealer', dealer_id:'dealer', abn:'fixture', abn_status:'Active', abn_verified_at:'2026-01-01'};
 const verified={id:'seller',email_confirmed_at:'2026-01-01'};
 const batch={listings:[row],authority:true};
@@ -44,7 +45,9 @@ async function run(name,body,config={}) {
       assert.equal(table,'aircraft');
       return {insert(items) {
         writes.push(...items);
-        return {select:async()=>config.result || {data:items.map((_,i)=>({id:i+1}))}};
+        return {select:async fields=>config.result || {
+          data:items.map(item=>Object.fromEntries(fields.split(',').map(key=>[key,item[key]]))).reverse(),
+        }};
       }};
     }
   };
@@ -92,6 +95,7 @@ test('ABN-checked businesses can preview only, and AI receives no registration o
   const preview=await run('parse',{csv:input},pending);
   assert.equal(preview.status,200);
   assert.equal(preview.json.canSave,false);
+  assert.equal(preview.json.previewDealerId,null);
   assert.equal(preview.requests.length,0);
   assert.equal(preview.json.listings[0]._flags.length,0);
   const ai=await run('parse',{csv:input,assist:true},pending);
@@ -109,18 +113,19 @@ test('malformed CSV, absent authority and partial invalid batches never write in
   for (const trial of [
     {listings:[row]}, {listings:[row],authority:'true'},
     ...[{price:0},{ttaf:null},{eng_hours:-2},{city:' '},{year:1700},{state:'XX'},{condition:'Sold'},{rego:'vh-abc'}]
-      .map(patch=>({authority:true,listings:[row,{...row,rego:'VH-TST',...patch}]})),
+      .map(patch=>({authority:true,listings:[row,{...another,...patch}]})),
   ]) {
     const out=await run('submit',trial);
     assert.equal(out.json.ok,false);
+    if (trial.listings.length===2) assert.equal(out.json.error,'invalid_rows');
     assert.equal(out.writes.length,0);
   }
 });
 
 test('only owned dealer drafts are saved pending photos, with no role or attachment overrides',async()=>{
   const a={...row,model_slug:'known',user_id:'other',dealer_id:'other',images:['remote'],status:'active'};
-  const b={...row,_draftId:'40000000-0000-4000-8000-000000000002',model_slug:'seed-only',rego:'VH-TST'};
-  const out=await run('submit',{authority:true,listings:[a,b]});
+  const b={...another,model_slug:'seed-only'};
+  const out=await run('submit',{authority:true,listings:[a,b],previewDealerId:'dealer'});
   assert.equal(out.json.inserted,2);
   const [one,two]=out.writes;
   assert.equal(one.id,row._draftId);
@@ -146,4 +151,32 @@ test('missing insert receipts and duplicate registrations cannot show success or
   assert.equal(duplicate.status,409);
   assert.equal(duplicate.json.error,'rego_conflict');
   assert.doesNotMatch(JSON.stringify(duplicate.json),/database detail/);
+});
+
+test('an inventory preview cannot carry authority over to another dealership',async()=>{
+  const preview=await run('parse',{csv:input});
+  const moved=await run('submit',{...batch,previewDealerId:preview.json.previewDealerId},
+    {profile:{dealer_id:'different-dealer'}});
+  assert.equal(moved.status,409);
+  assert.equal(moved.json.error,'dealer_changed');
+  const during=await run('submit',batch,{result:{error:{code:'FS409'}}});
+  assert.equal(during.status,409);
+  assert.equal(during.json.error,'dealer_changed');
+  assert.equal(moved.writes.length,0);
+  assert.equal(preview.json.previewDealerId,'dealer');
+});
+
+test('bulk receipt verifies every persisted draft ID, owner, dealership and review state',async()=>{
+  const pair={authority:true,listings:[row,another],previewDealerId:'dealer'};
+  const first={id:row._draftId,user_id:'seller',dealer_id:'dealer',status:'pending',specs:{photos_pending:true}};
+  const second={...first,id:another._draftId};
+  for (const change of [{dealer_id:null},{dealer_id:'other'},{user_id:'other'},{id:first.id},{id:'unexpected'},
+    {status:'active'},{specs:{photos_pending:false}}]) {
+    const out=await run('submit',pair,{result:{data:[first,{...second,...change}]}});
+    assert.equal(out.status,503);
+    assert.equal(out.json.error,'unconfirmed');
+  }
+  const duplicate=await run('submit',{...pair,listings:[row,{...another,_draftId:row._draftId}]});
+  assert.equal(duplicate.status,400);
+  assert.equal(duplicate.writes.length,0);
 });

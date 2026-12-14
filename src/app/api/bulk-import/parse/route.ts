@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
   });
 
   const output = body.assist === true ? await maybeAiNormalise(decorated) : decorated;
-  return NextResponse.json({ ok: true, listings: output, canSave: !!auth.dealerId });
+  return NextResponse.json({ ok: true, listings: output, canSave: !!auth.dealerId, previewDealerId: auth.dealerId });
 }
 
 interface AiFix { i: number; manufacturer?: string; model?: string; category?: string; }

@@ -18,6 +18,8 @@ const ERRORS = {
   need_header_plus_data:'Include a header row and at least one aircraft.',
   rate_limited:'Too many attempts. Wait an hour before trying again.',
   rego_conflict:'An aircraft or this import already exists. Check your inventory before trying again.',
+  dealer_changed:'Your dealership changed after the preview. Nothing was saved. Sign back in with the original business or start a new preview.',
+  unconfirmed:'We could not confirm every draft belongs to your dealership. Check inventory and contact support before uploading photos or retrying.',
   authority_required:'Confirm your authority to advertise these aircraft.',
 };
 
@@ -26,7 +28,8 @@ export default function BulkImportTab({ onSaved, onInventory, onBusiness }) {
   const [csv, setCsv] = useState('');
   const [rows, setRows] = useState([]);
   const [error, setError] = useState('');
-  const [canSave, setCanSave] = useState(false);
+  const [previewDealerId, setPreviewDealerId] = useState(null);
+  const canSave = !!previewDealerId;
   const [authority, setAuthority] = useState(false);
   const [assist, setAssist] = useState(false);
   const fileRef = useRef(null);
@@ -58,7 +61,7 @@ export default function BulkImportTab({ onSaved, onInventory, onBusiness }) {
         setPhase('drop');
         return;
       }
-      setCanSave(json.canSave === true);
+      setPreviewDealerId(json.canSave === true ? json.previewDealerId : null);
       // Keep each draft ID on retry, including aircraft with no registration yet.
       setRows(json.listings.map(row => ({...row, _draftId:crypto.randomUUID(), _selected:true, _flags:importIssues(row)})));
       setPhase('preview');
@@ -84,7 +87,7 @@ export default function BulkImportTab({ onSaved, onInventory, onBusiness }) {
     setPhase('saving');
     setError('');
     try {
-      const {res,json} = await authedPostJson('/api/bulk-import/submit',{listings:selected,authority});
+      const {res,json} = await authedPostJson('/api/bulk-import/submit',{listings:selected,authority,previewDealerId});
       if (res.ok && json?.ok && json.inserted === selected.length) {
         onSaved();
         setPhase('done');

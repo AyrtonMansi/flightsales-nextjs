@@ -33,6 +33,7 @@ run supabase/migrations/2026_12_20_buyer_delivery.sql
 run supabase/migrations/2026_12_21_enquiry_receipts.sql
 run supabase/migrations/2026_12_22_intake_business.sql
 run supabase/migrations/2026_12_23_delivery_summary.sql
+run supabase/migrations/2026_12_24_dealer_import.sql
 run supabase/tests/measurement.test.sql
 run supabase/tests/buyer_delivery.test.sql
 run supabase/tests/enquiry_receipts.test.sql

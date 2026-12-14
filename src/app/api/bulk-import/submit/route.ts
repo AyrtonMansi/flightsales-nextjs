@@ -19,9 +19,12 @@ export async function POST(req: NextRequest) {
   const limit = await rateLimit('bulk-save:'+auth.user.id, { limit:20, windowMs:60*60*1000 });
   if (!limit.ok) return error(limit.unavailable ? 'abuse_protection_unavailable' : 'rate_limited', limit.unavailable ? 503 : 429);
 
-  let body: { listings?: unknown; authority?: unknown };
+  let body: { listings?: unknown; authority?: unknown; previewDealerId?: unknown };
   try { body = await req.json(); } catch { return error('invalid_json',400); }
   if (body?.authority !== true) return error('authority_required',400);
+  // Previously opened clients omit this comparison. Ownership always comes
+  // from the authenticated profile, never the CSV or the preview.
+  if (body.previewDealerId !== undefined && body.previewDealerId !== auth.dealerId) return error('dealer_changed',409);
   const incoming = Array.isArray(body?.listings) ? body.listings as Input[] : [];
   if (!incoming.length) return error('no_listings',400);
   if (incoming.length > 200) return error('too_many_rows',400);
@@ -29,6 +32,8 @@ export async function POST(req: NextRequest) {
   // One invalid row blocks the batch. Never show a success receipt if some
   // of the selected aircraft were dropped, or if the DB did not confirm all.
   if (incoming.some(r => typeof r?._draftId !== 'string' || !draftId.test(r._draftId))) return error('invalid_draft',400);
+  const expected = new Set(incoming.map(r => r._draftId.toLowerCase()));
+  if (expected.size !== incoming.length) return error('invalid_draft',400);
   const marks = new Set<string>();
   const failures = incoming.map((row,index) => {
     const issues = importIssues(row || {});
@@ -62,8 +67,15 @@ export async function POST(req: NextRequest) {
       specs:{catalogue_slug:slug, photos_pending:true, bulk_authority:true},
     };
   });
-  const { data, error: failed } = await auth.client.from('aircraft').insert(rows).select('id');
+  // The insert trigger reads the seller's current dealer link. Confirm the
+  // actual rows, even if the profile changed after our authorisation check.
+  const { data, error: failed } = await auth.client.from('aircraft').insert(rows).select('id,user_id,dealer_id,status,specs');
+  if (failed?.code === 'FS409') return error('dealer_changed',409);
   if (failed) return failed.code === '23505' ? error('rego_conflict',409) : error('insert_failed',503);
-  if (data?.length !== rows.length || data.some(r => !r.id)) return error('unconfirmed',503);
+  if (data?.length !== rows.length || data.some(r =>
+    typeof r?.id !== 'string' || !expected.delete(r.id.toLowerCase()) ||
+    r.user_id !== auth.user.id || r.dealer_id !== auth.dealerId ||
+    r.status !== 'pending' || r.specs?.photos_pending !== true
+  )) return error('unconfirmed',503);
   return NextResponse.json({ ok:true, inserted:data.length });
 }

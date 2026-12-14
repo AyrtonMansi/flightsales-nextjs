@@ -10,7 +10,7 @@ async function preview(page, linked) {
   const user = linked ? {...profile,role:'dealer',is_dealer:true,dealer_id:'dealer',pending_dealer:false} : profile;
   await page.addInitScript(s => localStorage.setItem('sb-127-auth-token',JSON.stringify(s)), fixtureSession());
   await page.route('**/rest/v1/profiles*',r=>r.fulfill({json:[user]}));
-  await page.route('**/api/bulk-import/parse',r=>r.fulfill({json:{ok:true,canSave:linked,listings:[stock]}}));
+  await page.route('**/api/bulk-import/parse',r=>r.fulfill({json:{ok:true,canSave:linked,previewDealerId:user.dealer_id,listings:[stock]}}));
   await page.goto('/dashboard?tab=bulk');
   await expect(page.getByRole('heading',{name:'Bulk import'})).toBeVisible();
   await expect(page.getByRole('button',{name:'Load sample'})).toHaveCount(0);
@@ -59,6 +59,7 @@ test('dealer must correct and confirm rows before saving photo drafts and finish
   await save.click();
   await expect(page.getByText('1 aircraft saved to inventory')).toBeVisible();
   expect(saved.authority).toBe(true);
+  expect(saved.previewDealerId).toBe('dealer');
   expect(saved.listings[0]._draftId).toBeTruthy();
   expect(saved.listings[0]._draftId).toEqual(firstRequest.listings[0]._draftId);
   expect(saved.listings[0].eng_hours).toBe(0);

@@ -402,9 +402,32 @@ SELECT t.expect('approved business submits fractional inventory','ok',
   $$INSERT INTO aircraft(user_id,title,price,manufacturer,model,year,category,condition,state,city,ttaf,eng_hours)
     VALUES(auth.uid(),'Dealer aircraft',300000,'Cessna','182',2010,'Single Engine Piston','Pre-Owned','QLD','Brisbane',1120.5,0)$$);
 SELECT t.expect_count('single listing has approved dealership',1,$$SELECT FROM aircraft a JOIN profiles p ON p.id=a.user_id WHERE a.dealer_id=p.dealer_id AND a.status='pending'$$);
+SELECT t.expect('mismatched dealer aborts entire bulk insert','error',
+  $$INSERT INTO aircraft(user_id,title,price,manufacturer,model,year,category,condition,state,city,specs,dealer_id)
+    SELECT auth.uid(),'Batch mismatch',330000,'Cessna','182',2009,'Single Engine Piston','Pre-Owned','QLD','Brisbane',
+      '{"bulk_authority":true,"photos_pending":true}'::jsonb,CASE WHEN i=1 THEN dealer_id ELSE NULL END
+    FROM profiles CROSS JOIN generate_series(1,2) i WHERE id=auth.uid() ORDER BY i$$);
+SELECT t.expect_count('mismatched batch does not leave a partial draft',0,$$SELECT FROM aircraft WHERE title='Batch mismatch'$$);
+SELECT t.expect('approved bulk draft requires an incomplete photo marker','error',
+  $$INSERT INTO aircraft(user_id,title,price,manufacturer,model,year,category,condition,state,city,specs,dealer_id)
+    SELECT auth.uid(),'Bypassed photos',330000,'Cessna','182',2009,'Single Engine Piston','Pre-Owned','QLD','Brisbane',
+      '{"bulk_authority":true}'::jsonb,dealer_id FROM profiles WHERE id=auth.uid()$$);
+SELECT t.expect('authorised dealer imports a draft','ok',
+  $$INSERT INTO aircraft(user_id,title,price,manufacturer,model,year,category,condition,state,city,specs,dealer_id)
+    SELECT auth.uid(),'Imported aircraft',330000,'Cessna','182',2009,'Single Engine Piston','Pre-Owned','QLD','Brisbane',
+      '{"bulk_authority":true,"photos_pending":true}'::jsonb,dealer_id FROM profiles WHERE id=auth.uid()$$);
+SELECT t.expect_count('imported draft linked and outside moderation',1,
+  $$SELECT FROM aircraft a JOIN profiles p ON a.user_id=p.id AND a.dealer_id=p.dealer_id
+    WHERE a.title='Imported aircraft' AND a.status='pending' AND a.specs->>'photos_pending'='true'$$);
 SELECT t.as('service');
 SELECT t.expect('new ABN cannot inherit badge','ok',$$UPDATE profiles SET abn='00000000002' WHERE id=t.id('biz')$$);
 SELECT t.expect_count('changed business requires review',1,$$SELECT FROM profiles WHERE id=t.id('biz') AND dealer_id IS NULL$$);
+
+SELECT t.as('biz');
+SELECT t.expect('an ABN change blocks imports until reapproval','error',
+  $$INSERT INTO aircraft(user_id,title,price,manufacturer,model,year,category,condition,state,city,specs,dealer_id)
+    SELECT auth.uid(),'Stale dealership',330000,'Cessna','182',2009,'Single Engine Piston','Pre-Owned','QLD','Brisbane',
+      '{"bulk_authority":true,"photos_pending":true}'::jsonb,dealer_id FROM profiles WHERE id=auth.uid()$$);
 
 -- ------------------------------------------------------------ auth service
 RESET ROLE;
