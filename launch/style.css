@@ -120,3 +120,24 @@ textarea{border-radius:12px;border:1px solid #c6d2dc;line-height:1.45;width:100%
 }
 @media(max-width:385px){.small svg{display:none}.top .logo{font-size:14px}.small{padding-inline:10px}.buttons{gap:10px}.buttons .pill{padding-inline:13px}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*{transition:none!important}}
+
+/* Buyer alerts appear only when the intake service is ready. */
+#buyer-alert:not([hidden]){display:grid;grid-template-columns:40fr 60fr;gap:6%;padding-block:clamp(54px,5vw,80px);border-top:1px solid var(--line)}
+.buyer-shortcut:not([hidden]){display:inline-block;margin-top:18px;font-size:14px;font-weight:550}
+.buyer-shortcut,#faq [data-buyer-link]{color:#126795;text-decoration:underline;text-underline-offset:4px}
+#buyer-alert p{margin-top:18px;max-width:430px;color:var(--muted);line-height:1.62;text-wrap:pretty}
+#buyer-form{max-width:540px}
+#buyer-email{width:100%;padding:12px 14px;margin:6px 0 16px;border:1px solid #879aaa;border-radius:12px;font:inherit}
+#buyer-form small{display:block;margin-top:14px;color:var(--muted);line-height:1.55}
+#buyer-form button:disabled{background:#546675;cursor:wait;transform:none}
+#buyer-check:not(:empty){margin-bottom:14px}
+#buyer-status:not(:empty){margin:14px 0 0;padding:16px 18px;background:var(--sky);color:#154866;border-radius:15px}
+@media(max-width:920px){
+#buyer-alert:not([hidden]){grid-template-columns:minmax(0,1fr);gap:24px}
+#buyer-alert p{max-width:540px}
+}
+@media(max-width:640px){
+#buyer-alert:not([hidden]){padding-block:42px}
+#buyer-alert p{font-size:15px}
+#buyer-form button{width:100%}
+}

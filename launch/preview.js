@@ -180,3 +180,94 @@ copy.onclick = async () => {
   feedback.textContent = ok ? (live ? 'Copied. Paste into an email to ' + recipient + '.' : 'Copied. Paste into your invitation reply.') : 'Copy the message above manually.';
 };
 if (location.hash === '#support') { resetReply();help.showModal();schedule(); }
+
+// Buyer permission is independent of the seller help dialog. Static previews
+// do not collect anything, load an anti-bot script or invite signups.
+async function buyerAlerts() {
+  if (!['https://flightsales.com.au','https://www.flightsales.com.au'].includes(location.origin)) return;
+  const endpoint = '/api/buyer-alerts';
+  const options = {cache:'no-store', credentials:'omit', redirect:'error'};
+  let siteKey;
+  try {
+    const response = await fetch(endpoint, {...options, signal:AbortSignal.timeout(8000)});
+    if (!response.ok) return;
+    siteKey = (await response.json()).siteKey;
+    if (typeof siteKey !== 'string' || !siteKey) return;
+  } catch { return; }
+
+  const form = byId('buyer-form');
+  const field = byId('buyer-email');
+  const consent = byId('buyer-consent');
+  const status = byId('buyer-status');
+  const button = form.querySelector('button');
+  const again = 'The security check couldn’t load. Refresh the page to try again.';
+  const repeat = 'Please repeat the security check.';
+  const checking = 'Loading security check…';
+  let widget, loading = false, busy = false;
+  function loadChallenge() {
+    if (loading) return;
+    loading = true;
+    status.textContent = checking;
+    const script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.onerror = () => { status.textContent = again; };
+    script.onload = () => {
+      try {
+        widget = window.turnstile.render('#buyer-check', {
+          sitekey:siteKey, action:'buyer_launch', size:innerWidth < 350 ? 'compact' : 'flexible',
+          callback:() => {
+            if (!busy) button.disabled = false;
+            if ([checking, again, repeat].includes(status.textContent)) status.textContent = '';
+          },
+          'expired-callback':() => { button.disabled = true; status.textContent = repeat; },
+          'error-callback':() => { button.disabled = true; status.textContent = again; return true; }
+        });
+      } catch { status.textContent = again; }
+    };
+    document.head.append(script);
+  }
+  form.addEventListener('focusin', loadChallenge);
+  form.addEventListener('input', loadChallenge);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || button.disabled || !form.reportValidity()) return;
+    busy = true;
+    button.disabled = true;
+    field.readOnly = true;
+    consent.disabled = true;
+    status.textContent = 'Requesting your confirmation link…';
+    try {
+      const response = await fetch(endpoint, {
+        ...options, method:'POST', signal:AbortSignal.timeout(30000),
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'request', email:field.value, source,
+          consent:consent.checked, version:'buyer-launch-v1', challenge:window.turnstile.getResponse(widget)})
+      });
+      const data = await response.json();
+      if (response.status === 202 && data.processed === true) {
+        form.reset();
+        form.hidden = true;
+        window.turnstile.remove(widget);
+        status.textContent = 'If your address is eligible, look for a FlightSales email and confirm within 24 hours. Check your junk folder too. We skip recent requests, confirmed addresses and unsubscribed addresses.';
+        status.focus();
+        return;
+      }
+      if (data.error === 'invalid_email') status.textContent = 'Check your email address and try again.';
+      else if (data.error === 'challenge') status.textContent = repeat;
+      else if (data.error === 'rate_limited') status.textContent = 'Too many requests. Please try again tomorrow.';
+      else throw new Error();
+    } catch {
+      status.textContent = 'We couldn’t verify your request. Check your inbox before trying again in 10 minutes.';
+    } finally {
+      busy = false;
+      field.readOnly = false;
+      consent.disabled = false;
+      if (!form.hidden) window.turnstile.reset(widget);
+    }
+  });
+  byId('buyer-alert').hidden = false;
+  byId('buyer-availability').hidden = true;
+  document.querySelectorAll('[data-buyer-link]').forEach(link => { link.hidden = false; });
+  if (location.hash === '#buyer-alert') byId('buyer-alert').scrollIntoView();
+}
+buyerAlerts();

@@ -24,7 +24,7 @@
 </svg>
 <header class="top"><nav class="wide" aria-label="Main">
 <a href="#start" class="logo" aria-label="FlightSales Australia home"><img width="33" height="33" src="assets/mark.svg" alt=""><span>FlightSales<span>.com.au</span></span></a>
-<div class="links"><a href="#preview">Preview</a><a href="#how">How it works</a><a href="#faq">FAQs</a></div>
+<div class="links"><a href="#preview">Preview</a><a href="#how">How it works</a><a href="#buyer-alert" data-buyer-link hidden>Buyer alert</a><a href="#faq">FAQs</a></div>
 <a href="/list.html" class="pill small">List aircraft <svg aria-hidden="true" class="up"><use href="#right"/></svg></a>
 </nav></header>
 <main id="start">
@@ -34,6 +34,7 @@
 <h1 id="headline">Your aircraft.<br>Its <em>next owner.</em></h1>
 <p class="summary">Prepare your free listing for Australia’s new aircraft marketplace. Approved aircraft go live at launch.</p>
 <div class="buttons"><a href="/list.html" class="pill">Prepare my free listing <svg aria-hidden="true"><use href="#right"/></svg></a><a class="plain" href="#support" data-support>Get listing help</a></div>
+<a href="#buyer-alert" class="buyer-shortcut" data-buyer-link hidden>Buying? Get a launch alert</a>
 </section>
 <section class="gallery" id="preview" aria-label="FlightSales screenshots" aria-roledescription="carousel">
 <div class="sky">
@@ -79,6 +80,21 @@
 </dl>
 </figure>
 </section>
+<section id="buyer-alert" class="wide" aria-labelledby="buyer-heading" hidden>
+<div><div class="kicker">For aircraft buyers</div><h2 id="buyer-heading">Know when we open</h2>
+<p>Get one email when FlightSales opens. Confirm your address using the link we email you. You won’t need a seller account.</p></div>
+<div>
+<form id="buyer-form" method="post">
+<label for="buyer-email">Email address</label>
+<input type="email" id="buyer-email" required maxlength="254" autocomplete="email" inputmode="email">
+<label class="opt-in"><input type="checkbox" id="buyer-consent" autocomplete="off" required><span>I want FlightSales to email me once when the marketplace opens. I can unsubscribe at any time.</span></label>
+<div id="buyer-check"></div>
+<button type="submit" class="pill" disabled>Send confirmation link</button>
+<small>We use your email and referral source to manage this alert and measure signups. Keep your confirmation email to unsubscribe. If you unsubscribe, we keep a record to block further emails for this alert.</small>
+</form>
+<div id="buyer-status" role="status" tabindex="-1"></div>
+</div>
+</section>
 <section id="faq" class="faq wide">
 <div><div class="kicker">Before launch</div><h2>Common questions</h2></div>
 <div>
@@ -86,7 +102,7 @@
 <details><summary>What should I have ready?</summary><p>Gather your aircraft registration, year, total airframe time, engine hours, asking price and recent photos of the exterior, cabin and instrument panel. For a first conversation, the model and location are enough.</p></details>
 <details><summary>Can I list several aircraft?</summary><p>Yes. Submit each aircraft separately. You can save one draft at a time in this browser. Dealers and brokers need an active ABN. We review every listing.</p></details>
 <details><summary>Which details help buyers find my aircraft?</summary><p>Include the year, airframe hours and equipment as well as the make, model, location and price. For example, a buyer looking for a Cessna 182 in Queensland can narrow the results by model, state and price.</p></details>
-<details><summary>When can buyers start browsing?</summary><p>FlightSales is preparing for launch in Australia. The screenshots show the marketplace in preview. Public browsing will open after the first aircraft have been approved.</p></details>
+<details><summary>When can buyers start browsing?</summary><p>Browsing opens once we’ve reviewed sellers and their listings and approved the marketplace for launch. Until then you can explore the marketplace screenshots. <span id="buyer-availability">Buyer launch alerts are currently unavailable.</span><a href="#buyer-alert" data-buyer-link hidden>Get a launch alert.</a></p></details>
 </div></section>
 <section id="support" class="wide">
 <div class="invite"><div><h2>Selling an aircraft?</h2><p>Start with the model and where it’s based. If you have several aircraft, ask us for the dealer stock template.</p></div>
