@@ -127,13 +127,41 @@ function BusinessReview({item,onChange}) {
   </div>;
 }
 
-function Review({item,filter,onChange}) {
+const hour=3600000;
+const brisbaneTime=new Intl.DateTimeFormat('en-AU',{
+  timeZone:'Australia/Brisbane',day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,
+});
+function localTime(timestamp) {
+  const date=new Date(timestamp);
+  return timestamp && Number.isFinite(+date) ? brisbaneTime.format(date) : 'Unavailable';
+}
+
+function InventoryDeadlines({progress:s}) {
+  if (!s.checked_at) return <p>Review deadlines unavailable. Refresh after the database update.</p>;
+  return <div style={{marginBlock:12,lineHeight:1.55}}>
+    <p>Checked {localTime(s.checked_at)} · Brisbane time</p>
+    <p><strong>{s.expiring_24h} qualifying aircraft expire within 24 hours</strong>
+      {s.first_expiry&&<> · First expiry {localTime(s.first_expiry)}</>}</p>
+    {s.threshold_until&&<p>At the recorded deadlines, fewer than 100 aircraft would qualify after {localTime(s.threshold_until)}.</p>}
+    <p style={{fontSize:14}}>Refresh before each decision. A sale or withdrawal can change these counts sooner.</p>
+  </div>;
+}
+
+function Review({item,filter,onChange,checkedAt}) {
   const [photos,setPhotos]=useState(null);
   const [error,setError]=useState('');
   const [sending,setSending]=useState(false);
   const [expanded,setExpanded]=useState(false);
   const d=item.details;
-  const canReview=filter==='pending'||(filter==='approved'&&(item.stage==='reserved'||item.outcome==='review_required'));
+  const [stale,setStale]=useState(false);
+  const approved=filter==='approved'||filter==='expiring';
+  const canReview=filter==='pending'||(approved&&(item.stage==='reserved'||item.outcome==='review_required'));
+  const versioned=typeof item.review_version==='string' && /^[0-9a-f]{64}$/.test(item.review_version);
+  const reviewExpiry=Date.parse(item.reviewed_at)+30*24*hour;
+  const confirmationExpiry=Date.parse(item.confirmed_at)+48*hour;
+  const early=approved&&item.stage==='reserved'&&['eligible','reconfirm'].includes(item.outcome)&&
+    reviewExpiry<=Date.parse(checkedAt)+24*hour;
+  const locked=sending||stale||!versioned;
   useEffect(()=>{
     if (!expanded||!canReview) return;
     const controller=new AbortController();
@@ -155,15 +183,23 @@ function Review({item,filter,onChange}) {
   },[expanded,canReview,item.id,item.photo_count]);
   async function review(event) {
     event.preventDefault();
+    if (locked) return;
     const form=new FormData(event.currentTarget);
     const decision=event.nativeEvent.submitter?.value;
+    if (!['approved','rejected'].includes(decision)) return;
     const note=String(form.get('note')||'').trim();
     const attest=form.has('attest');
     if (decision==='approved' && (!attest||!photos)) return setError('Review every photo and confirm all checks.');
+    const renew=early&&form.has('renew');
+    if (decision==='approved' && early&&!renew) return setError('Acknowledge that renewal clears the seller’s confirmation.');
     if (decision==='rejected' && note.length<5) return setError('Explain what the seller needs to change.');
     setSending(true);
     try {
-      const {res,json}=await authedPostJson(endpoint,{id:item.id,decision,attest,note});
+      const {res,json}=await authedPostJson(endpoint,{id:item.id,decision,attest,note,reviewVersion:item.review_version,renew});
+      if (res.status===409) {
+        setStale(true);
+        return;
+      }
       if(!res.ok||json?.state!==decision) throw new Error();
       onChange(decision);
     } catch { setError('Review could not be confirmed. Reload the queue before retrying.'); }
@@ -174,11 +210,17 @@ function Review({item,filter,onChange}) {
     if (!e.currentTarget.open) {setPhotos(null);setError('');}
   }}>
     <summary style={{cursor:'pointer',minHeight:44}}><b>{d.year} {d.manufacturer} {d.model}</b> · {d.rego||'Missing registration'} · {outcomes[item.outcome]||filter}</summary>
+    {approved&&<p style={{lineHeight:1.6,marginBottom:12}}>
+      Review expires {localTime(reviewExpiry)}<br/>
+      {item.confirmed_at?'Confirmation expires '+localTime(confirmationExpiry):'Awaiting seller confirmation'}<br/>
+      Brisbane time
+      {item.stage==='transferred'&&item.valid_until&&<> · Earliest deadline {localTime(item.valid_until)}</>}
+    </p>}
     <p>{d.category} · {d.condition} · {d.city}, {d.state} · A${d.price.toLocaleString('en-AU')}</p>
     <p>{d.ttaf} airframe hours · {d.eng_hours??'Unknown'} engine hours</p>
     <p>{d.description}</p>
     <p style={{fontSize:13,color:'#535c65',marginBlock:12}}>Seller {item.user_id}<br/>Reference {item.id}</p>
-    {expanded&&item.stage==='reserved'&&['pending','approved','rejected'].includes(filter)&&<SellerContact id={item.id}/>}
+    {expanded&&item.stage==='reserved'&&['pending','approved','expiring','rejected'].includes(filter)&&<SellerContact id={item.id}/>}
     {expanded&&<BusinessReview item={item} onChange={onChange}/>}
     {item.review_note && <p>Changes requested — {item.review_note}</p>}
     {expanded&&canReview&&<form onSubmit={review}>
@@ -187,11 +229,14 @@ function Review({item,filter,onChange}) {
         {photos?.map((src,i)=><img key={src} src={src} alt={'Aircraft photo '+(i+1)} style={{maxWidth:'100%'}}/>)}
       </div>
       {canReview&&<label style={{display:'block',margin:'16px 0'}}><input name="attest" type="checkbox"/> I checked the seller’s authority and contact details, the actual aircraft, registration, availability, photo rights, specifications and duplicates. This is genuine inventory authorised for launch.</label>}
+      {early&&<label style={{display:'block',margin:'16px 0'}}><input name="renew" type="checkbox"/> I understand renewal clears the seller’s confirmation. The seller must confirm again before this aircraft can count.</label>}
       {item.stage==='reserved'&&<label>Changes to request from the seller<textarea name="note" maxLength={500} className="fs-form-input"/></label>}
-      {error&&<p role="alert">{error}</p>}
+      {stale?<p role="alert">This listing may have changed. Refresh the queue and review the latest details.</p>:
+        !versioned?<p role="alert">This review is read-only. Refresh to check for an updated record.</p>:
+        error&&<p role="alert">{error}</p>}
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
-        {canReview&&<button type="submit" value="approved" className="fs-btn fs-btn-primary" disabled={sending||!photos||item.outcome!=='review_required'}>{filter==='approved'?'Renew approval':'Approve for launch'}</button>}
-        {item.stage==='reserved'&&<button type="submit" value="rejected" className="fs-btn fs-btn-secondary" disabled={sending}>Request changes</button>}
+        {canReview&&<button type="submit" value="approved" className="fs-btn fs-btn-primary" disabled={locked||!photos||(!early&&item.outcome!=='review_required')}>{approved?'Renew approval':'Approve for launch'}</button>}
+        {item.stage==='reserved'&&<button type="submit" value="rejected" className="fs-btn fs-btn-secondary" disabled={locked}>Request changes</button>}
       </div>
     </form>}
   </details>;
@@ -219,7 +264,7 @@ export default function IntakeTab() {
     <p>Only reviewed aircraft with a seller confirmation in the past 48 hours count. Opening requires a separate owner decision.</p>
     <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',margin:'18px 0'}}>
       <select aria-label="Review status" className="fs-form-input" style={{maxWidth:245,flex:'1 1 170px',minHeight:44}} value={filter} onChange={e=>{setPage(0);setFilter(e.target.value);setNotice('');}}>
-        <option value="pending">Needs review</option><option value="approved">Approved</option>
+        <option value="pending">Needs review</option><option value="approved">Approved</option><option value="expiring">Expiring within 24 hours</option>
         <option value="rejected">Changes requested</option><option value="withdrawn">Withdrawn</option><option value="sold">Sold</option>
       </select>
       <button type="button" className="fs-btn fs-btn-secondary" style={{minHeight:44,paddingInline:18}} onClick={()=>refresh(v=>v+1)}>Refresh</button>
@@ -228,10 +273,11 @@ export default function IntakeTab() {
     {!data?<p role="status">Checking inventory…</p>:data.unavailable?<p role="alert">Queue unavailable. Check your signed-in session and refresh.</p>:<>
       <SellerNotices/>
       <h3>{s.qualifying_aircraft} of 100 aircraft · {s.qualifying_sellers} sellers</h3>
-      <p>{s.in_pipeline} in review or approved · {s.conflicts} possible duplicates · {s.awaiting_confirmation} awaiting confirmation</p>
+      <InventoryDeadlines progress={s}/>
+      <p>{s.in_pipeline} in review or approved · {s.awaiting_review??'—'} awaiting review · {s.conflicts} possible duplicates · {s.awaiting_confirmation} awaiting confirmation</p>
       {s.inventory_snapshot&&<p style={{overflowWrap:'anywhere'}}>Inventory reference {s.inventory_snapshot}</p>}
       <p style={{marginBottom:16}}>{data.count?data.count+' in this queue':'No aircraft in this queue.'}</p>
-      {data.items.map(item=><Review key={item.id} item={item} filter={filter} onChange={(decision,emailed)=>{
+      {data.items.map(item=><Review key={item.id} item={item} checkedAt={s.checked_at} filter={filter} onChange={(decision,emailed)=>{
         if (decision==='business') {
           setNotice('Dealer decision recorded. Aircraft review unchanged. '+(emailed?'Email accepted by provider.':'Email unconfirmed. Check delivery before following up.'));
         } else {

@@ -9,7 +9,7 @@ const json=(data,status=200)=>Response.json(data,{status,headers});
 const denied=()=>json({error:'forbidden'},403);
 const missing=()=>json({error:'unavailable'},503);
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const states=['pending','approved','rejected','withdrawn','sold'];
+const states=['pending','approved','expiring','rejected','withdrawn','sold'];
 export const dynamic='force-dynamic';
 
 async function providerSummary(client) {
@@ -61,6 +61,16 @@ export async function GET(request) {
     const filter=params.get('state')||'pending';
     const page=Number(params.get('page')||0);
     if (!states.includes(filter)||!Number.isSafeInteger(page)||page<0||page>100000) return json({error:'invalid_page'},400);
+    const snapshot=await client.rpc('fs_intake_queue',{state_filter:filter,page_number:page});
+    if (!snapshot.error) {
+      const result=snapshot.data;
+      if (!result?.progress?.checked_at || !Array.isArray(result.items) || result.items.length>20 ||
+          !Number.isSafeInteger(result.count) || result.count<0) return missing();
+      return json(result);
+    }
+    // The integrated build is deployed before SQL. Older projects can still
+    // display the read-only queue, but cannot submit an unversioned review.
+    if (!['PGRST202','42883'].includes(snapshot.error.code)||filter==='expiring') return missing();
     const [stats,queue]=await Promise.all([
       client.from('fs_intake_progress').select('*').single(),
       client.from('launch_reservations')
@@ -145,8 +155,12 @@ export async function POST(request) {
       return json({state:data.status,emailed});
     }
     if (body.action!==undefined) return json({error:'invalid'},400);
-    const {data,error}=await auth.adminC.rpc('fs_intake_review',{
+    if (typeof body.reviewVersion!=='string'||!/^[0-9a-f]{64}$/.test(body.reviewVersion)) {
+      return json({error:'refresh_required'},409);
+    }
+    const {data,error}=await auth.adminC.rpc('fs_review_current',{
       item:body.id, actor:auth.user.id, decision:body.decision, attest:body.attest===true,
+      expected_version:body.reviewVersion, renew:body.renew===true,
       note:body.decision==='rejected'?body.note.trim():null,
     });
     if (error||data?.review_state!==body.decision) return json({error:'review_unconfirmed'},409);

@@ -218,11 +218,14 @@ async function exercise() {
   const badge=await review({action:'review_business',application:business.application,decision:'approved',attest:true})
   assert.equal(badge.state,'approved')
   assert.equal(badge.emailed,false)
-  assert.equal((await review()).items[0].business.status,'approved')
+  const reviewed=await review()
+  assert.equal(reviewed.items[0].business.status,'approved')
+  assert.match(reviewed.items[0].review_version,/^[0-9a-f]{64}$/)
+  assert(!JSON.stringify(reviewed).includes('photo_hashes'))
   const directory=await visitors.from('dealers').select('id')
   assert(!directory.error)
   assert.equal(directory.data.length,0)
-  assert.equal((await review({decision:'approved',attest:true})).state,'approved')
+  assert.equal((await review({decision:'approved',attest:true,reviewVersion:reviewed.items[0].review_version})).state,'approved')
   assert.equal((await review()).progress.qualifying_aircraft,0)
   phase='pre-launch seller confirmation'
   await submit({action:'confirm',id:item,attest:true})
@@ -253,6 +256,8 @@ async function exercise() {
   const ready=await review()
   assert.equal(ready.progress.qualifying_aircraft,100)
   assert.equal(ready.progress.qualifying_sellers,100)
+  assert(ready.progress.threshold_until && ready.progress.first_expiry)
+  assert.equal(ready.progress.expiring_24h,0)
   await checkSearch({},0)
   phase='controlled opening'
   sql(`
@@ -307,6 +312,15 @@ async function exercise() {
   assert.equal(retained.listings[0].stage,'transferred')
   assert.equal((await visitors.from('dealers').select('id')).data.length,0)
   console.log('PASS relock, no public inventory, photos or directory, original free receipt retained')
+  phase='seller withdrawal while marketplace paused'
+  const receipt=retained.listings[0]
+  assert.match(receipt.market.version,/^[0-9a-f]{64}$/)
+  await submit({action:'withdraw',id:receipt.id,transferVersion:receipt.market.version})
+  const after=(await submit()).listings[0]
+  assert.equal(after.market.status,'archived')
+  assert.equal(after.free_listing,true)
+  assert.equal((await review()).progress.qualifying_aircraft,99)
+  console.log('PASS seller withdrew during pause, retained entitlement, eligibility fell to 99')
 }
 
 async function finish() {
