@@ -1,4 +1,5 @@
 import { requireAdmin } from '@/lib/requireAdmin';
+import { rateLimit } from '@/lib/ratelimit';
 import { createHash } from 'node:crypto';
 
 const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
@@ -52,6 +53,26 @@ export async function GET(request) {
   } catch { return missing(); }
 }
 
+// Only an explicit, audited staff action can reveal one verified contact.
+// Do not include personal contact details in the review queue or audit log.
+async function sellerContact({user,adminC},item) {
+  const limit=await rateLimit('intake-verify:'+user.id,{limit:20,windowMs:60000});
+  if (!limit.ok) return json({error:'retry_later'},limit.unavailable?503:429);
+  const {data:row,error}=await adminC.from('launch_reservations').select('user_id')
+    .eq('id',item).eq('stage','reserved').eq('is_test',false)
+    .in('review_state',['pending','approved','rejected']).maybeSingle();
+  if(error || !row || !row.user_id || row.user_id===user.id) return denied();
+  const account=await adminC.auth.admin.getUserById(row.user_id);
+  const seller=account.data?.user;
+  if (account.error || seller?.id!==row.user_id || seller.is_anonymous ||
+      !seller.email_confirmed_at || !seller.email) return denied();
+  const audit=await adminC.from('admin_audit').insert({
+    admin_id:user.id, action:'launch.contact_viewed',target_type:'launch_reservation',target_id:item,
+  });
+  if (audit.error) return missing();
+  return json({email:seller.email});
+}
+
 export async function POST(request) {
   try {
     const auth=await requireAdmin(request);
@@ -59,6 +80,9 @@ export async function POST(request) {
     if (!request.headers.get('content-type')?.startsWith('application/json') ||
       Number(request.headers.get('content-length'))>4096) return json({error:'invalid'},400);
     const body=await request.json().catch(()=>null);
+    if (body?.action==='verify_contact' && uuid.test(body.id) && Object.keys(body).length===2) {
+      return await sellerContact(auth,body.id);
+    }
     if (!uuid.test(body?.id)||!['approved','rejected'].includes(body?.decision) ||
         (body.decision==='approved' ? body.attest!==true : typeof body.note!=='string'||body.note.trim().length<5||body.note.length>500)) {
       return json({error:'invalid'},400);

@@ -11,6 +11,33 @@ const outcomes={
   listing_changed:'Marketplace listing has changed. Check the original details before reopening.',
   photo_check:'Photo verification required', eligible:'Qualifies for launch',
 };
+function SellerContact({id}) {
+  const [state,setState]=useState(null);
+  useEffect(()=>{
+    if(!state?.email) return;
+    const timeout=setTimeout(()=>setState(null),60000);
+    const hide=()=>{if(document.hidden)setState(null);};
+    document.addEventListener('visibilitychange',hide);
+    return ()=>{clearTimeout(timeout);document.removeEventListener('visibilitychange',hide);};
+  },[state]);
+  async function reveal() {
+    if (state?.email) return setState(null);
+    setState({loading:true});
+    try {
+      const {res,json}=await authedPostJson(endpoint,{id,action:'verify_contact'},{cache:'no-store'});
+      if (!res.ok||!json?.email) throw new Error();
+      setState({email:json.email});
+    } catch {setState({unavailable:true});}
+  }
+  return <div>
+    <button type="button" onClick={reveal} disabled={state?.loading} className="fs-btn fs-btn-secondary">
+      {state?.email?'Hide email':state?.loading?'Checking…':'Show verified seller email'}
+    </button>
+    <p role="status">{state?.email|| (state?.unavailable?'Could not verify this contact. Retry before approval.':
+      'For listing verification only. Access is recorded.')}</p>
+  </div>;
+}
+
 function Review({item,filter,onChange}) {
   const [photos,setPhotos]=useState(null);
   const [error,setError]=useState('');
@@ -62,6 +89,7 @@ function Review({item,filter,onChange}) {
     <p>{d.ttaf} airframe hours · {d.eng_hours??'Unknown'} engine hours</p>
     <p>{d.description}</p>
     <p>Seller {item.user_id} · Reference {item.id}</p>
+    {expanded&&item.stage==='reserved'&&['pending','approved','rejected'].includes(filter)&&<SellerContact id={item.id}/>}
     {item.review_note && <p>Changes requested — {item.review_note}</p>}
     {expanded&&canReview&&<form onSubmit={review}>
       {!photos&&!error&&<p role="status">Verifying photos…</p>}
