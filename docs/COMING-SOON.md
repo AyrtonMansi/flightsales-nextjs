@@ -1,35 +1,27 @@
-# FlightSales landing release
+# FlightSales seller intake
 
-The `codex/coming-soon` branch packages the static contents of `launch/` in the existing
-`flightsales-nextjs` project. Keep the marketplace branch and this release separate.
-The root Vercel configuration on this branch skips dependency installation and the
-Next.js build. The only public files are the HTML, styles, JavaScript and assets in
-`launch/`. It has no API routes, database, mail sender or cron schedule.
+The existing flightsales-nextjs project serves just the contents of launch/ plus two narrowly scoped Node functions, /api/account and /api/reservations, on the codex/coming-soon branch. The production marketplace code and cron jobs remain on a separate branch. This configuration temporarily replaces the app and its scheduled tasks when promoted. A later production deployment from main can replace the landing page. Keep the temporary Vercel settings out of the main marketplace release.
 
-## Review
+## Check the release
 
-1. Serve the folder locally with `python3 -m http.server 3150 --bind 127.0.0.1 --directory launch`.
-2. Check the two-second screenshot cycle and the Smart Search examples. Check
-   reduced motion, keyboard navigation, swipe, zoom and the listing help dialog.
-3. Visit `/?src=club&campaign=launch#support`. A private or dealer request is
-   independent of the optional marketing permission. Use channel codes only.
-   No customer identifiers belong in a URL. The visitor sends their own email.
-4. Keep `data-inbox="pending"` until the dedicated mailbox has passed an external
-   receive, send and reply test. After that change the attribute on the help dialog
-   to `data-inbox="verified"`, check the recipient, subject and consent behaviour
-   again, then publish that verified version before inviting new sellers.
-5. On the protected preview confirm the home page and assets load, and that
-   `/buy`, `/admin`, `/api/health` and the marketplace's scheduled routes are absent.
+- Serve the static pages with `python3 -m http.server 3150 --bind 127.0.0.1 --directory launch`. Open / and /list.html. Local and protected preview forms can demonstrate the steps with synthetic data. Neither form saves listings. Never use real seller details for these checks.
+- Run `node --test scripts/launch/*.test.cjs` with the repository dependencies and Chromium installed. Use `npm run test:db` only with the isolated local PostgreSQL test setup described in SECURITY.md. The wizard test uses a local stub. No test signs in to a live service.
+- Verify navigation, slide transitions, reduced motion, photo order, validation and the optional help flow. /buy, /admin, /api/health, marketplace scheduled routes and private files must return 404. In preview both function paths must return the disabled-preview response.
+- Check the current deployment and plan, record the rollback deployment and obtain production approvals. Never publish the marketing tracker or its contact files.
 
-## Release and return
+## Activate listing reservations
 
-Record the current production deployment in Vercel before promotion. Publish only
-the reviewed static deployment. This temporarily stops marketplace routes and jobs
-on the project. A production deployment from the project's main branch can replace
-the landing page. Keep marketplace changes in review until the production rollout
-is approved. Check the apex and www hostnames after any production change.
+1. Use the existing production Supabase project and the application credentials listed in OPERATIONS.md. Confirm Email Auth, signups, the signup and magic-link templates, working transactional SMTP, the current profile trigger and a working anti-bot challenge on both hosts. Allow the exact Supabase Auth redirects https://flightsales.com.au/list.html and https://www.flightsales.com.au/list.html. Keep the normal confirmation link in the email templates. Complete the link in the same browser and hostname. Validate the business registry lookup, Upstash limits and all production configuration before outreach.
+2. Publish the approved, tested intake branch first. Its server refuses to initiate sign-in until the reservation table exists. Confirm the currently deployed project is actually the intake deployment before changing the database.
+3. After separate production SQL approval, apply supabase/migrations/2026_12_14_launch_reservations.sql as postgres in a transaction on the intended Supabase project. It adds only the reservation ledger, restricted storage, and service-only functions. Review any existing launch-photos bucket before rollout. The handover requires the later full marketplace rollout. Never use schema.sql against an existing database. Follow the code-first requirements in SECURITY.md and OPERATIONS.md for the other migrations independently. Do not run the full rollout merely to enable the lander.
+4. Verify an authorised end-to-end submission, including email, sign-out, resuming by email, free status, owner-only access, private JPEG storage, duplicate retries and the ABN gate. Review Supabase logs without copying sign-in links or personal data. Hold marketing until verified.
+5. The support inbox works independently. Only after external send, receive and reply checks, change the help dialog's data-inbox attribute from pending to verified and redeploy. Visit /?src=club&campaign=launch#support. The seller sends their own request. A request for help does not reserve an ad or grant permission for advertising.
 
-Use the previous deployment in Vercel for rollback if required. When opening
-the marketplace, use its original Next.js configuration and cron schedules,
-then follow the code-first sequence and approval steps in OPERATIONS.md.
-Do not carry the temporary static output settings into the marketplace release.
+## Operating the queue and opening the marketplace
+
+- Submission is confirmed only when the immutable manifest and all JPEGs are saved and the stage is reserved. Only this stage secures a free ad. The owner can view recent references by signing back in. Keep draft and seller data private. Resolve any withdrawal or correction with the owner before publication.
+- Five incomplete drafts per seller are allowed. Reconcile abandoned drafts with their owner and any retention obligations. Remove authorised abandoned files via the Storage API before removing only their draft records with production approval. Never edit storage metadata directly.
+- Keep an approved offline list of reviewed IDs. At marketplace launch restore the marketplace configuration, auth destinations and schedules, confirm hardening and all marketplace migrations, and keep the marketplace gate up through verification. Carry the reservation migration, matching schema, tests and offline handover scripts forward. The landing-only endpoints are unnecessary after intake closes.
+- After the publication release has been authorised, use the operator's secure environment for NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and a fresh MFA-verified LAUNCH_ADMIN_ACCESS_TOKEN. For one approved aircraft at a time, run `node scripts/launch/handover.mjs --approved-for-launch <reservation-UUID>`. Never put credentials in command arguments. This tool does not run at deploy time.
+- The tool copies **approved photos into public storage** before finalising the pending aircraft. Check content and publication consent first. If interrupted, retry the same ID. Reconcile any public copies if the final step fails. Confirm the seller, registration, free entitlement, dealer attribution and approval in the marketplace admin queue. Publish approved ads via normal moderation, then open the marketplace and confirm discovery. There is no automatic publication by date.
+- Roll back a failed deployment from Vercel Deployments after checking the prior release's compatibility and gate. Preserve the reservation records and private storage. Rolling back the code does not remove reservations or revoke published photos.
