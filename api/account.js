@@ -48,7 +48,7 @@ async function throttle(key,limit) {
 }
 async function checkReady() {
   // Never invite someone to create an account for an unprovisioned release.
-  await backend('/rest/v1/launch_reservations?select=id&limit=0',{method:'HEAD',service:true});
+  await backend('/rest/v1/launch_reservations?select=id,review_state,confirmed_at,revision_of&limit=0',{method:'HEAD',service:true});
 }
 async function account(access) {
   if (!access) failure(401,'unauthorized');

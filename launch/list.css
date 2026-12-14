@@ -116,3 +116,6 @@ footer.wide { border-top: 1px solid var(--line); }
 .list-page .list-intro { margin-bottom:20px; }
 #wizard .draft-controls p {font-size:13px;}
 #wizard #draft-message:not(:empty) {color:#16597e;font-size:15px;}
+#revision { border:1px solid #c8dfef; background:#f2f8fd; padding:16px 20px 6px; border-radius:16px; margin-bottom:22px; }
+#revision p { margin-top:4px; }
+#revision .plain { color:#155a84; font-size:14px; text-decoration:underline; text-underline-offset:3px; }

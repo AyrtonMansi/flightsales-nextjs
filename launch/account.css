@@ -11,3 +11,17 @@
 #account li{font-size:15px;padding-bottom:12px}#account ul{padding-left:16px}#account summary{font-size:15px}
 #account form#abn-form{margin-top:20px}#human{margin:16px 0;min-height:60px;max-width:495px}
 @media(max-width:380px){#account{padding:15px 12px}#account .pill{padding:12px;font-size:14px}#human{margin-inline:-9px}}
+#receipts { border-top:1px solid #c9dfea; margin-top:12px; font-size:14px; }
+#receipts summary { cursor:pointer; font-weight:650; color:#155a84; padding:14px 0 2px; }
+#receipts[open] summary { padding-bottom:12px; }
+#receipts[aria-busy=true] { opacity:.7; }
+#receipts ul { list-style:none; padding:0; margin:0; display:grid; gap:10px; }
+#receipts li { background:white; padding:16px; border:1px solid #dceaf5; border-radius:14px; }
+#receipts p { font-size:14px; margin:5px 0; padding:0; }
+#receipts strong span { display:inline-block; }
+#receipts p[role=status] { color:#924619; }
+#receipts p:empty { display:none; }
+#receipts small { font-size:12px; margin:5px 0; }
+.receipt-actions { display:flex; flex-wrap:wrap; gap:0 20px; margin-top:8px; }
+#receipts .receipt-actions button { color:#155a84; min-height:44px; margin-right:0; }
+#receipts li .receipt-actions button:last-child { color:#813e30; }

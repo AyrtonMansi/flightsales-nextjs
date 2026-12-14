@@ -21,14 +21,17 @@
     incomplete:'A photo is missing. Retry to finish uploading your images.',
     not_draft:'This submission has changed. Check your saved listings before trying again.',
     limit_reached:'You have reached the submission limit. Please contact FlightSales for help.',
-    reservation_conflict:'The draft has changed. Please check your saved listings before retrying.',
+    reservation_conflict:'This listing has changed. Check your recent listings before retrying.',
+    duplicate_registration:'You already have a listing for this registration. Edit it under Manage my listings.',
+    intake_closed:'Pre-launch submissions have closed. Manage your aircraft in the marketplace.',
+    photo_unavailable:'We couldn’t recover all the photos. Your listing is unchanged. Retry or contact FlightSales.',
     rate_limited:'Too many attempts. Please wait a few minutes before trying again.',
     upload_failed:'The upload was interrupted. Retry here to finish the same listing.',
     preview:'This preview cannot reserve a real listing.'
   };
   let active = null;
   let offline = false;
-  async function request(path,body) {
+  async function request(path,body,download=false) {
     const options = {cache:'no-store',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(30000)};
     if (body) {
       const photo=body instanceof Blob;
@@ -39,6 +42,9 @@
     let response, data;
     try {
       response = await fetch('/api/'+path,options);
+      if (download && response.ok && response.headers.get('Content-Type')?.split(';')[0]==='image/jpeg') {
+        return await response.blob();
+      }
       data = await response.json();
     } catch {
       throw new Error('Connection interrupted. Check your internet and retry here.');
@@ -52,36 +58,45 @@
   }
   async function hash(photo) {
     const bytes = await crypto.subtle.digest('SHA-256', await photo.arrayBuffer());
-    return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
+    return new Uint8Array(bytes);
   }
+  const hex = bytes => Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+  const photoPath = (id,slot) => 'reservations?action=photo&id='+encodeURIComponent(id)+'&slot='+slot;
   let busy=false;
-  async function submit({id, details, photos}, progress) {
+  function setBusy(value) {
+    busy=value;
+    for (const button of panel.querySelectorAll('#logout, #receipts button')) button.disabled=value;
+  }
+  async function checkSession() {
+    const seller = (await request('account')).user;
+    if (!seller || seller.id!==active?.id) throw new Error(why.unauthorized);
+  }
+  async function submit({id, details, photos, revisionOf}, progress) {
     if (offline || !active) throw new Error(why.preview);
     if (busy) throw new Error('A submission is already in progress.');
-    busy=true;
-    const logout=panel.querySelector('#logout');
-    if(logout) logout.disabled=true;
+    setBusy(true);
     try {
       progress('Preparing your listing…');
-      const photo_hashes = await Promise.all(photos.map(hash));
-      const seller = (await request('account')).user;
-      if (!seller || seller.id!==active.id) throw new Error(why.unauthorized);
+      const photo_hashes = (await Promise.all(photos.map(hash))).map(hex);
+      await checkSession();
       const start = await request('reservations',{action:'begin',id,details:{...details,photo_hashes},photoCount:photos.length});
       if(start.id!==id || !['draft','reserved'].includes(start.stage)) throw new Error(why.unavailable);
       if(start.stage==='draft') {
         for(let slot=0;slot<photos.length;slot++) {
           progress('Uploading photo '+(slot+1)+' of '+photos.length+'…');
-          const upload=await request('reservations?action=photo&id='+encodeURIComponent(id)+'&slot='+slot,photos[slot]);
+          const upload=await request(photoPath(id,slot),photos[slot]);
           if(upload.id!==id || upload.slot!==slot) throw new Error(why.upload_failed);
         }
-        progress('Securing your free listing…');
-        const receipt=await request('reservations',{action:'reserve',id});
+      }
+      // A dropped response may mean both the replacement and withdrawal already succeeded.
+      if(start.stage==='draft' || revisionOf) {
+        progress(revisionOf?'Submitting your changes…':'Securing your free listing…');
+        const receipt=await request('reservations',{action:'reserve',id,revisionOf});
         if(receipt.id!==id || receipt.stage!=='reserved') throw new Error(why.unavailable);
       }
       return {id,status:'reserved'};
     } finally {
-      busy=false;
-      if(logout) logout.disabled=false;
+      setBusy(false);
     }
   }
   window.launchSeller={submit, get sellerId(){return active?.id;}, get preparing(){return offline;}, get canLogin(){return offline && !!panel.querySelector('.account-row button, #sign-in');}, signIn(){panel.querySelector('.account-row button')?.click();panel.scrollIntoView({block:'start'});}};
@@ -93,31 +108,137 @@
     const box=panel.querySelector('[role=status]');
     if (box) box.textContent=text;
   }
-  async function refresh() {
+  function button(label,onClick) {
+    const control=document.createElement('button');
+    control.type='button';
+    control.className='plain';
+    control.textContent=label;
+    control.disabled=busy;
+    control.onclick=onClick;
+    return control;
+  }
+  function nameOf({details:d}) {
+    return [d.year,d.manufacturer,d.model].join(' ')+(d.rego?' · '+d.rego:'');
+  }
+  async function recover(row) {
+    const hashes=row.details.photo_hashes;
+    if (!Array.isArray(hashes) || hashes.length!==row.photo_count || hashes.length<1 || hashes.length>8) {
+      throw new Error(why.photo_unavailable);
+    }
+    const photos=await Promise.all(hashes.map(async (expected,slot)=>{
+      const blob=await request(photoPath(row.id,slot),undefined,true);
+      if (!(blob instanceof Blob)) throw new Error(why.photo_unavailable);
+      const digest=await hash(blob);
+      if (hex(digest)!==expected) throw new Error(why.photo_unavailable);
+      return {blob,hash:digest.join('-')};
+    }));
+    window.dispatchEvent(new CustomEvent('launch:edit',{detail:{row,photos}}));
+  }
+  const outcomes={withdraw:'withdrawn',sold:'sold',confirm:'approved'};
+  async function manage(row,operation,cursors,notice) {
+    if(busy) return;
+    const prompts={
+      confirm:'I confirm this aircraft is still available, the details are accurate and I authorise FlightSales to publish it at launch.',
+      sold:'Mark this aircraft as sold? It will be removed from the launch queue. This cannot be undone.',
+      withdraw:'Withdraw this aircraft from launch? It will no longer be considered for publication. This cannot be undone.'
+    };
+    if (operation!=='edit' && !confirm(nameOf(row)+'\n\n'+prompts[operation])) return;
+    setBusy(true);
+    notice.textContent=operation==='edit'?'Recovering your photos…':'Updating your listing…';
+    try {
+      await checkSession();
+      if (operation==='edit') {
+        await recover(row);
+        notice.textContent='';
+        return;
+      }
+      const result=await request('reservations',{action:operation,id:row.id,
+        ...(operation==='confirm'?{attest:true}:{})});
+      if (result.id!==row.id || result.review_state!==outcomes[operation]) throw new Error(why.unavailable);
+      if (operation!=='confirm') window.dispatchEvent(new CustomEvent('launch:closed',{detail:row.id}));
+      await refresh(cursors,true);
+    } catch(e) {
+      notice.textContent=e.message;
+      if (operation!=='edit') notice.textContent+=' Refresh your listings to check the latest status.';
+    } finally {
+      setBusy(false);
+    }
+  }
+  function receipt(row,cursors) {
+    const item=document.createElement('li');
+    const name=document.createElement('strong');
+    const {year,manufacturer,model,rego}=row.details;
+    name.textContent=[year,manufacturer,model].join(' ');
+    if (rego) {
+      const registration=document.createElement('span');
+      registration.textContent=rego;
+      name.append(' · ',registration);
+    }
+    const status=document.createElement('p');
+    const code=document.createElement('small');
+    code.textContent='Reference '+row.id;
+    const state=row.stage==='transferred'?'transferred':row.review_state;
+    const confirmedAt=Date.parse(row.confirmed_at);
+    const recent=confirmedAt<=Date.now() && confirmedAt>=Date.now()-48*60*60*1000;
+    status.textContent={
+      transferred:'Transferred to the marketplace',
+      pending:'Free listing secured · Awaiting review',
+      rejected:'Changes requested · '+(row.review_note || 'Please check your listing and resubmit.'),
+      approved:recent?'Approved · Availability confirmed '+new Date(confirmedAt).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):
+        'Approved · '+(row.confirmed_at?'Reconfirm':'Confirm')+' availability within 48 hours of launch.',
+      withdrawn:'Withdrawn from launch', sold:'Sold'
+    }[state] || 'Check with FlightSales for an update.';
+    item.append(name,status,code);
+    if (['pending','rejected','approved'].includes(state)) {
+      const actions=document.createElement('div');
+      actions.className='receipt-actions';
+      const notice=document.createElement('p');
+      notice.setAttribute('role','status');
+      const add=(label,operation)=>actions.append(button(label,()=>manage(row,operation,cursors,notice)));
+      if (!active.needsAbn) {
+        if(state==='approved') add(row.confirmed_at?'Reconfirm availability':'Confirm availability','confirm');
+        add('Edit listing','edit');
+      }
+      add('Mark sold','sold');
+      add('Withdraw','withdraw');
+      item.append(actions,notice);
+    }
+    return item;
+  }
+  let loading=0;
+  async function refresh(cursors=[],focus=false) {
     const holder=panel.querySelector('#receipts');
     if(!active || !holder) return;
+    const version=++loading;
+    holder.setAttribute('aria-busy','true');
     try {
-      const result=await request('reservations');
-      const submitted=result.listings.filter(x=>x.stage==='reserved'||x.stage==='transferred');
-      holder.replaceChildren();
-      if(!submitted.length) return;
+      const before=cursors.at(-1);
+      const result=await request('reservations'+(before?'?before='+encodeURIComponent(before):''));
+      if (!holder.isConnected || loading!==version) return;
       const summary=document.createElement('summary');
-      summary.textContent='My recent listings ('+submitted.length+')';
+      summary.textContent='Manage my listings';
       const list=document.createElement('ul');
-      for(const row of submitted) {
-        const item=document.createElement('li');
-        const name=document.createElement('strong');
-        name.textContent=[row.details.year,row.details.manufacturer,row.details.model].join(' ');
-        const code=document.createElement('small');
-        code.textContent='Reference '+row.id;
-        item.append(name, row.stage==='reserved'?' · Free listing secured for review':' · Submitted to marketplace moderation',code);
-        list.append(item);
-      }
-      holder.append(summary,list);
+      for(const row of result.listings) list.append(receipt(row,cursors));
+      const controls=document.createElement('div');
+      controls.className='receipt-actions';
+      if(before) controls.append(button('Newer listings',()=>refresh(cursors.slice(0,-1),true)));
+      if(result.next) controls.append(button('Older listings',()=>refresh([...cursors,result.next],true)));
+      controls.append(button('Refresh listings',()=>refresh([],true)));
+      holder.replaceChildren(summary,list.children.length?list:'No listings submitted yet.',controls);
       holder.hidden=false;
-    }catch{alertUser('We couldn’t load your previous listings. Check again before submitting a duplicate.');}
+      if(focus) summary.focus();
+    }catch{
+      if (!holder.isConnected || loading!==version) return;
+      const summary=document.createElement('summary');
+      summary.textContent='We couldn’t load your listings. Please check before submitting again.';
+      holder.replaceChildren(summary,button('Retry',()=>refresh(cursors,true)));
+      holder.hidden=false;
+      holder.open=true;
+    }finally{
+      if (loading===version) holder.removeAttribute('aria-busy');
+    }
   }
-  window.addEventListener('launch:reserved',refresh);
+  window.addEventListener('launch:reserved',()=>refresh());
   const action=(label,fn)=>async event=>{
     event.preventDefault();
     const button=event.currentTarget.querySelector('button[type=submit]')||event.currentTarget;
@@ -140,6 +261,7 @@
       window.dispatchEvent(new Event('launch:logout'));
       await start();
     });
+    refresh();
     if (user.needsAbn) {
       panel.insertAdjacentHTML('beforeend','<form id="abn-form"><h2>Verify your business</h2><p>We’ll check the business number against the Australian Business Register. Public dealer verification requires a separate review.</p><label>Australian business number<input name="abn" inputmode="numeric" required maxlength="14" autocomplete="off"></label><button class="pill" type="submit">Check ABN</button></form>');
       const form=panel.querySelector('#abn-form');
@@ -150,7 +272,6 @@
       return;
     }
     enableWizard();
-    refresh();
   }
   function login(siteKey) {
     panel.tabIndex=-1;

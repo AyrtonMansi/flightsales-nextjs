@@ -23,12 +23,17 @@
   <div class="list-intro">
     <p class="eyebrow"><i></i>Free at launch</p>
     <h1>List your <em>aircraft.</em></h1>
-    <p>No listing fee or card details. Approved listings go live at launch.</p>
+    <p>No listing fee or card details. Once approved, confirm availability before launch so your listing can go live.</p>
   </div>
   <noscript>Enable JavaScript to sign in and prepare your aircraft listing.</noscript>
   <section id="account"></section>
   <section id="wizard" hidden>
     <form id="list-form" method="post" autocomplete="off" novalidate>
+      <div id="revision" hidden>
+        <strong>Edit your submitted listing</strong>
+        <p>Your original stays in place until you submit. Submitting replaces it and sends the changes for review.</p>
+        <button type="button" class="plain" id="cancel-edit">Cancel editing</button>
+      </div>
       <div class="draft-resume"><button type="button" class="plain" id="draft-restore" hidden>Resume draft</button>
           <button type="button" class="plain" id="draft-delete" hidden>Delete saved copy</button></div>
       <ol id="list-steps" aria-label="Listing progress">
@@ -42,7 +47,7 @@
           <div class="list-grid">
             <label class="list-wide">Aircraft registration
               <input name="rego" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="VH-ABC" aria-describedby="rego-hint rego-note">
-              <span id="rego-hint">Enter the full registration or just the last three letters or numbers.</span>
+              <span id="rego-hint">Enter the full registration or the last three letters or numbers. We’ll need the registration before approval.</span>
             </label>
           </div>
           <p id="rego-note" role="status"></p>
@@ -129,8 +134,8 @@
     <section id="list-success" hidden>
       <p class="eyebrow"><i></i>Awaiting review</p>
       <h2 tabindex="-1">Free listing secured</h2>
-      <p>Your listing is private while we review it. If approved, it will appear when FlightSales launches. There’s no listing fee.</p>
-      <p>Keep your listing reference for any questions or changes.</p>
+      <p>Your listing is private while we review it. After approval, confirm availability under Manage my listings before launch. There’s no listing fee.</p>
+      <p>Keep your reference for any questions. You can edit, withdraw or mark the aircraft as sold under Manage my listings.</p>
       <strong id="reservation-id"></strong>
       <div class="list-actions">
         <a class="plain" href="/">Back to FlightSales</a>

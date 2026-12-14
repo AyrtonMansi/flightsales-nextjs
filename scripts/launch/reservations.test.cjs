@@ -8,6 +8,7 @@ const handler = require('../../api/reservations.js')
 
 const owner = '11111111-1111-4111-8111-111111111111'
 const item = '22222222-2222-4222-8222-222222222222'
+const revision = '33333333-3333-4333-8333-333333333333'
 const site = 'flightsales.com.au'
 const session = 'example-session'
 const signed = { authorization: 'Bearer ' + session }
@@ -25,6 +26,8 @@ const details = {
 const begin = { action: 'begin', id: item, details, photoCount: 1 }
 const reserve = { action: 'reserve', id: item }
 const draft = { id: item, user_id: owner, stage: 'draft', details, photo_count: 1 }
+const submitted = { ...draft, stage: 'reserved', review_state: 'pending', review_note: 'not visible',
+  created_at: null, submitted_at: '2026-12-14T08:00:00.123456+00:00', free_listing: true, confirmed_at: null, revision_of: null }
 const verified = { id: owner, email: 'seller@example.invalid', email_confirmed_at: '2026-01-01T00:00:00Z' }
 const profile = { id: owner, role: 'seller', suspended_at: null }
 const response = (data, status = 200) => Response.json(data, { status })
@@ -53,8 +56,12 @@ function mock(t, config = {}) {
     if (path === '/rest/v1/launch_reservations') return response(config.rows || [draft])
     if (path.startsWith('/rest/v1/rpc/')) {
       if (config.rpcError) return response({ message: config.rpcError }, 400)
+      if (path.endsWith('/fs_intake_manage')) return response({ id: item, review_state: 'withdrawn', internal: 'private', ...config.managed })
       return response({ id: item, stage: config.stage || (path.endsWith('begin') ? 'draft' : 'reserved'), internal: 'private' })
     }
+    if (path.startsWith('/storage/v1/') && !options.method) return new Response(config.photo || image, {
+      status: config.photoStatus || 200, headers: { 'Content-Type': config.mime || 'image/jpeg' },
+    })
     if (path.startsWith('/storage/v1/')) return response({ internal: 'private' }, config.uploadStatus)
     throw new Error('Unexpected test route')
   })
@@ -73,7 +80,9 @@ async function run(body, { auth = signed, method = 'POST', query = '', headers =
   req.body = body
   const outbound = {}
   let data
-  const res = { setHeader(name, value) { outbound[name] = value }, end(raw) { data = JSON.parse(raw) } }
+  const res = { setHeader(name, value) { outbound[name] = value }, end(raw) {
+    data = outbound['Content-Type'] === 'image/jpeg' ? raw : JSON.parse(raw)
+  } }
   await handler(req, res)
   assert.equal(outbound['Cache-Control'], 'private, no-store')
   assert.equal(outbound['Access-Control-Allow-Origin'], undefined)
@@ -121,26 +130,113 @@ test('sessions must be current, confirmed and eligible', async t => {
   assert.ok(calls.every(c => ['/auth/v1/user', '/pipeline', '/rest/v1/profiles'].includes(c.path)))
 })
 
-test('owner-only list accepts a same-origin cookie GET without Origin and returns a bounded projection', async t => {
-  const options = { rows: Array(21).fill({ ...draft, created_at: null, submitted_at: null, free_listing: true, hidden: true }) }
+test('owner-only receipts paginate by full timestamp and ID and omit internal review data', async t => {
+  const options = { rows: Array(21).fill({ ...submitted, hidden: true, reviewed_by: owner }) }
   const calls = mock(t, options)
   const request = { auth: cookie, method: 'GET', headers: { origin: undefined } }
   const result = await run(undefined, request)
   assert.equal(result.status, 200)
   assert.equal(result.data.listings.length, 20)
-  assert.deepEqual(Object.keys(result.data.listings[0]), ['id','details','stage','photo_count','created_at','submitted_at','free_listing'])
+  const { user_id, ...visible } = submitted
+  assert.deepEqual(result.data.listings[0], { ...visible, review_note: null })
+  assert.equal(result.data.next, submitted.submitted_at + ',' + item)
   const query = calls.at(-1).url.searchParams
   assert.equal(query.get('user_id'), 'eq.' + owner)
-  assert.equal(query.get('order'), 'created_at.desc,id.desc')
-  assert.equal(query.get('limit'), '20')
+  assert.equal(query.get('stage'), 'in.(reserved,transferred)')
+  assert.equal(query.get('order'), 'submitted_at.desc,id.desc')
+  assert.equal(query.get('limit'), '21')
   assert.equal(calls[0].headers.Authorization, signed.authorization)
   assert.equal(calls[0].headers.apikey, 'example-anon')
-  options.rows = [{ ...draft, user_id: item }]
+  options.rows = [{ ...submitted, review_state: 'rejected', review_note: 'Please add a cabin photo' }]
+  const next = await run(undefined, { ...request, query: '?before=' + encodeURIComponent(result.data.next) })
+  assert.equal(next.data.next, null)
+  assert.equal(next.data.listings[0].review_note, 'Please add a cabin photo')
+  const date = submitted.submitted_at
+  assert.equal(calls.at(-1).url.searchParams.get('or'), '(submitted_at.lt.'+date+',and(submitted_at.eq.'+date+',id.lt.'+item+'))')
+  for (const invalid of ['?before=x', '?before='+encodeURIComponent(result.data.next)+',other', '?actor='+item, '?before=&before=']) {
+    await reject(400, 'invalid_request', undefined, { ...request, query: invalid })
+  }
+  options.rows = [{ ...submitted, user_id: item }]
   await reject(503, 'unavailable', undefined, request)
 })
 
+test('private edits recover only the authenticated seller’s verified JPEG bytes', async t => {
+  const config = { rows: [submitted] }
+  const calls = mock(t, config)
+  const request = { method: 'GET', query: photoUrl, auth: cookie }
+  const result = await run(undefined, request)
+  assert.equal(result.status, 200)
+  assert.deepEqual(result.data, image)
+  assert.equal(result.outbound['Cross-Origin-Resource-Policy'], 'same-origin')
+  assert.equal(calls.at(-1).path, '/storage/v1/object/launch-photos/' + owner + '/' + item + '/0')
+  assert.equal(calls.at(-2).url.searchParams.get('user_id'), 'eq.' + owner)
+  config.photo = Buffer.from(image)
+  config.photo[27] ^= 1
+  await reject(502, 'photo_unavailable', undefined, request)
+  config.photo = image
+  config.mime = 'text/html'
+  await reject(502, 'photo_unavailable', undefined, request)
+  config.mime = 'image/jpeg'
+  config.photoStatus = 404
+  await reject(502, 'photo_unavailable', undefined, request)
+  calls.length = 0
+  await reject(400, 'invalid_request', undefined, { ...request, query: photoUrl + '&id=' + revision })
+  await reject(400, 'invalid_photo', undefined, { ...request, query: photoUrl.replace('slot=0', 'slot=1') })
+  for (const closed of [{ stage: 'draft' }, { stage: 'transferred' }, { review_state: 'withdrawn' }, { review_state: 'sold' }]) {
+    config.rows = [{ ...submitted, ...closed }]
+    await reject(409, 'reservation_conflict', undefined, request)
+  }
+  config.rows = [{ ...submitted, user_id: revision }]
+  await reject(404, 'not_found', undefined, request)
+  config.rows = [{ ...submitted, id: revision }]
+  await reject(404, 'not_found', undefined, request)
+  assert.ok(calls.every(c => !c.path.startsWith('/storage/')))
+})
+
+test('seller actions require explicit reconfirmation, use the current actor and verify the RPC result', async t => {
+  const config = {}
+  const calls = mock(t, config)
+  for (const invalid of [{ action: 'replace', replacement: revision }, { action: 'confirm' },
+    { action: 'confirm', attest: 'true' }, { action: 'confirm', attest: false },
+    { action: 'withdraw', actor: revision }, { action: 'sold', replacement: revision },
+    { action: 'reserve', revisionOf: item }, { action: 'reserve', revisionOf: null }]) {
+    await reject(400, 'invalid_request', { id: item, ...invalid })
+  }
+  assert.ok(calls.every(c => !c.path.includes('/rpc/')))
+  for (const [operation, review_state] of [['confirm', 'approved'], ['withdraw', 'withdrawn'], ['sold', 'sold']]) {
+    config.managed = { review_state }
+    const result = await run({ id: item, action: operation, ...(operation === 'confirm' ? { attest: true } : {}) })
+    assert.deepEqual(result.data, { id: item, review_state })
+    assert.equal(calls.at(-1).path, '/rest/v1/rpc/fs_intake_manage')
+    assert.deepEqual(JSON.parse(calls.at(-1).body), { item, actor: owner, operation })
+  }
+  await reject(503, 'unavailable', { action: 'confirm', id: item, attest: true })
+  config.managed = { id: revision }
+  await reject(503, 'unavailable', { action: 'withdraw', id: item })
+  config.user = { ...verified, email_confirmed_at: null }
+  await reject(403, 'unverified', { action: 'sold', id: item })
+})
+
+test('resubmission uses a single atomic replacement and replays only the exact ID pair', async t => {
+  const config = {}
+  const calls = mock(t, config)
+  const submission = { action: 'reserve', id: revision, revisionOf: item }
+  for (let retry = 0; retry < 2; retry++) {
+    assert.deepEqual((await run(submission)).data, { id: revision, stage: 'reserved' })
+    assert.equal(calls.at(-1).path, '/rest/v1/rpc/fs_intake_manage')
+    assert.deepEqual(JSON.parse(calls.at(-1).body), { item, actor: owner, operation: 'replace', replacement: revision })
+  }
+  config.managed = { review_state: 'approved' }
+  await reject(503, 'unavailable', submission)
+  config.rpcError = 'reservation_conflict'
+  await reject(409, 'reservation_conflict', submission)
+  config.rpcError = 'photos_incomplete'
+  await reject(409, 'incomplete', submission)
+  assert.equal(calls.filter(c => c.path.endsWith('/fs_launch_reserve')).length, 0)
+})
+
 test('begin and reserve use verified identity, immutable manifest and safe stage responses', async t => {
-  const options = {}
+  const options = { rows: [submitted] }
   const calls = mock(t, options)
   const result = await run({ ...begin, details: { ...details, manufacturer: ' Cessna ', rego: 'vh-abc' } }, { auth: cookie })
   assert.deepEqual(result.data, { id: item, stage: 'draft' })
@@ -149,10 +245,16 @@ test('begin and reserve use verified identity, immutable manifest and safe stage
   assert.equal(calls.at(-1).headers.apikey, 'example-server')
   assert.equal(calls.at(-1).headers.Authorization, 'Bearer example-server')
   assert.deepEqual((await run(reserve)).data, { id: item, stage: 'reserved' })
-  assert.equal(calls.at(-1).path, '/rest/v1/rpc/fs_launch_reserve')
-  assert.deepEqual(JSON.parse(calls.at(-1).body), { actor: owner, item })
+  assert.equal(calls.at(-2).path, '/rest/v1/rpc/fs_launch_reserve')
+  assert.deepEqual(JSON.parse(calls.at(-2).body), { actor: owner, item })
+  assert.equal(calls.at(-1).url.searchParams.get('user_id'), 'eq.' + owner)
   options.stage = 'reserved'
   assert.deepEqual((await run(begin)).data, { id: item, stage: 'reserved' })
+  for (const review_state of ['sold', 'withdrawn']) {
+    options.rows = [{ ...submitted, review_state }]
+    await reject(409, 'reservation_conflict', begin)
+    await reject(409, 'reservation_conflict', reserve)
+  }
   options.stage = 'transferred'
   await reject(409, 'not_draft', begin)
   options.stage = 'draft'
@@ -185,6 +287,7 @@ test('strict JSON, bounds, control characters and photo manifests', async t => {
   }
   for (const count of [0, 2, 9, '1']) await reject(400, 'invalid_photo', { ...begin, photoCount: count })
   await reject(400, 'invalid_photo', { ...begin, details: { ...details, photo_hashes: ['x'.repeat(64)] } })
+  await reject(400, 'invalid_photo', { ...begin, photoCount: 2, details: { ...details, photo_hashes: [digest, digest] } })
   await reject(413, 'too_large', 'a'.repeat(32769))
   assert.ok(calls.every(c => !c.path.startsWith('/rest/v1/rpc/')))
 })
@@ -233,6 +336,7 @@ test('only recognised RPC failure messages reach the client', async t => {
   for (const [error, status, code] of [
     ['verification_required', 403, 'verification_required'], ['draft_limit', 409, 'limit_reached'],
     ['photos_incomplete', 409, 'incomplete'], ['reservation_conflict', 409, 'reservation_conflict'],
+    ['duplicate_registration', 409, 'duplicate_registration'], ['intake_closed', 409, 'intake_closed'],
     ['unexpected database error', 503, 'unavailable'],
   ]) {
     config.rpcError = error

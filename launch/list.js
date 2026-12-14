@@ -10,7 +10,7 @@
   const choose = byId('choose-photos');
   const photos = [];
   const maxYear = new Date().getFullYear() + 1;
-  let step = 0, draftId, session = 0, processing = false, sending = false;
+  let step = 0, draftId, revisionOf, session = 0, processing = false, sending = false;
 
   // Keep the standalone page independent of the marketplace build. Values match src/lib/constants.js.
   function choices(control, values) {
@@ -326,7 +326,7 @@
     byId('list-back').hidden = step === 0;
     byId('manual').hidden = step !== 0;
     byId('casa-credit').hidden = step > 1;
-    const finalAction = window.launchSeller?.canLogin ? 'Save and sign in' : window.launchSeller?.preparing ? 'Save draft on this device' : 'Secure free listing';
+    const finalAction = revisionOf ? 'Submit changes for review' : window.launchSeller?.canLogin ? 'Save and sign in' : window.launchSeller?.preparing ? 'Save draft on this device' : 'Secure free listing';
     next.textContent = ['Look up rego','Continue to hours','Continue to sale','Continue to photos','Review listing',finalAction][step];
     byId('draft-save').hidden = step === 5 && window.launchSeller?.preparing;
     fields.authority.closest('label').hidden = !!window.launchSeller?.preparing;
@@ -388,21 +388,45 @@
   window.addEventListener('launch:ready', refreshDrafts);
   if (!wizard.hidden) refreshDrafts();
   const controls = pages.slice(0,4).flatMap(page=>[...page.querySelectorAll('[name]')]);
+  function loadForm(values,images,sourceId,index) {
+    revisionOf = sourceId;
+    byId('revision').hidden = !revisionOf;
+    for (const c of controls) c.value = values[c.name] ?? '';
+    for (const p of images) photos.push({...p, url:URL.createObjectURL(p.blob)});
+    updateCount();
+    renderPhotos(false);
+    showStep(index);
+    if (step === 5) { const details = readDetails(); if (details) review(details); }
+  }
+  const hasWork = () => photos.length || controls.some(c => c.value);
+  window.addEventListener('launch:edit', ({detail:{row,photos:images}}) => {
+    if (wizard.hidden || writing || sending || processing) {
+      draftNote.textContent = 'Wait for the current task to finish, then open the listing again.';
+      return;
+    }
+    if (hasWork() && !confirm('Replace the open form with your submitted listing? Any unsaved changes will be lost.')) return;
+    clearDraft();
+    byId('list-success').hidden = true;
+    form.hidden = false;
+    loadForm(row.details,images,row.id,5);
+  });
+  window.addEventListener('launch:closed', ({detail:id}) => {
+    if (revisionOf === id || byId('reservation-id').textContent === id) restart();
+  });
+  byId('cancel-edit').onclick = () => {
+    if (processing || writing || sending || !confirm('Discard unsaved changes and return to a blank form? Your submitted listing will stay as it is.')) return;
+    restart();
+  };
   restore.onclick = () => {
     if (!available || writing || sending || processing) return;
-    if ((photos.length || controls.some(c => c.value)) && !confirm('Replace your current work with the saved draft?')) return;
+    if (hasWork() && !confirm('Replace your current work with the saved draft?')) return;
     const draft = available;
-    restart();
+    clearDraft();
     savedKey = draft.key;
     savedVersion = draft.version;
     draftId = draft.id;
     for (const [name,value] of (draft.suggestions || [])) if (identityFields.includes(name)) suggestions.set(name,value);
-    for (const c of controls) c.value = draft.values[c.name] ?? '';
-    for (const p of draft.photos) photos.push({...p, url:URL.createObjectURL(p.blob)});
-    updateCount();
-    renderPhotos(false);
-    showStep(Math.min(5, draft.step || 0));
-    if (step === 5) { const details = readDetails(); if (details) review(details); }
+    loadForm(draft.values,draft.photos,draft.revisionOf,Math.min(5, draft.step || 0));
     draftNote.textContent = 'Draft restored. Check your details and photos before submitting.';
   };
   remove.onclick = async () => {
@@ -424,7 +448,7 @@
     try {
       const draft = {
         key, time:Date.now(), version:crypto.randomUUID(), id:draftId ??= crypto.randomUUID(),
-        step, suggestions:[...suggestions],
+        step, revisionOf, suggestions:[...suggestions],
         values:Object.fromEntries(controls.map(c => [c.name, c.value])),
         photos:photos.map(({blob,hash}) => ({blob,hash}))
       };
@@ -432,7 +456,8 @@
       if (current !== session) return;
       savedKey = key;
       savedVersion = draft.version;
-      draftNote.textContent = 'Draft saved in this browser. Your listing has not been submitted or reserved.';
+      draftNote.textContent = revisionOf ? 'Draft saved in this browser. Your changes have not been submitted.' :
+        'Draft saved in this browser. Your listing has not been submitted or reserved.';
       return true;
     } catch {
       draftNote.textContent = 'Couldn’t save your draft. Check storage space and any other open tabs. Your work is still in this tab.';
@@ -455,6 +480,8 @@
     refreshDrafts();
     processing = sending = false;
     draftId = null;
+    revisionOf = undefined;
+    byId('revision').hidden = true;
     form.reset();
     updateCount();
     byId('list-fields').disabled = false;
@@ -490,7 +517,7 @@
       }
       draftId ??= crypto.randomUUID();
       const result = await window.launchSeller.submit(
-        {id: draftId, details, photos: photos.map(photo => photo.blob)},
+        {id: draftId, revisionOf, details, photos: photos.map(photo => photo.blob)},
         message => { if (session === current) progress.textContent = message; }
       );
       if (session !== current) return;
@@ -498,6 +525,7 @@
       if (savedKey) {
         try { await storeDraft('delete', savedKey, undefined, savedVersion); } catch { /* An independent saved copy was edited or storage is unavailable. */ }
       }
+      byId('list-success').querySelector('h2').textContent = revisionOf ? 'Changes submitted for review' : 'Free listing secured';
       clearDraft();
       form.hidden = true;
       byId('reservation-id').textContent = result.id;

@@ -6,6 +6,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const MAX_JPEG = 1_900_000
 const MAX_PHOTOS = 8
 const MAX_JSON = 32_768
+const PAGE_SIZE = 20
+const SUBMITTED_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/
+const EDITABLE = ['pending', 'approved', 'rejected']
 const HOSTS = new Set(['flightsales.com.au', 'www.flightsales.com.au'])
 // Kept in sync with src/lib/constants.js by the standalone contract test.
 const CATEGORIES = [
@@ -20,6 +23,7 @@ const RPC_ERRORS = new Map([
   ['verification_required', [403, 'verification_required']], ['profile_required', [403, 'profile_required']],
   ['account_suspended', [403, 'account_suspended']], ['draft_limit', [409, 'limit_reached']],
   ['reservation_conflict', [409, 'reservation_conflict']], ['photos_incomplete', [409, 'incomplete']],
+  ['duplicate_registration', [409, 'duplicate_registration']], ['intake_closed', [409, 'intake_closed']],
 ])
 
 class Failure extends Error {
@@ -55,7 +59,7 @@ function validateDetails(input, count) {
       [...d.description].length < 20 || d.description.length > 4000) fail(400, 'invalid_details')
   d.rego = d.rego.toUpperCase()
   if (!Number.isInteger(count) || count < 1 || count > MAX_PHOTOS ||
-      !Array.isArray(d.photo_hashes) || d.photo_hashes.length !== count ||
+      !Array.isArray(d.photo_hashes) || new Set(d.photo_hashes).size !== count || d.photo_hashes.length !== count ||
       !d.photo_hashes.every(hash => typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash))) {
     fail(400, 'invalid_photo')
   }
@@ -193,20 +197,61 @@ async function authenticated(req, res) {
   return { actor, request, rows }
 }
 
+async function receipts(query, { actor, rows }) {
+  // Retain the timestamp's full precision. IDs break ties between simultaneous submissions.
+  const params = new URLSearchParams({
+    select: 'id,user_id,details,stage,photo_count,created_at,submitted_at,free_listing,review_state,review_note,confirmed_at,revision_of',
+    user_id: 'eq.' + actor, stage: 'in.(reserved,transferred)',
+    order: 'submitted_at.desc,id.desc', limit: String(PAGE_SIZE + 1),
+  })
+  if (query.size) {
+    check(query.size === 1 && query.has('before'))
+    const [date, id] = query.get('before').split(',')
+    check(SUBMITTED_AT.test(date) && Number.isFinite(Date.parse(date)) && uuid(id) &&
+      query.get('before') === date + ',' + id)
+    params.set('or', '(submitted_at.lt.' + date + ',and(submitted_at.eq.' + date + ',id.lt.' + id + '))')
+  }
+  const page = await rows('launch_reservations?' + params)
+  const listings = page.slice(0, PAGE_SIZE).map(row => {
+    const { id, user_id, details, stage, photo_count, created_at, submitted_at, free_listing,
+      review_state, review_note, confirmed_at, revision_of } = row
+    if (user_id !== actor || !uuid(id) || !['reserved', 'transferred'].includes(stage) ||
+        !SUBMITTED_AT.test(submitted_at) || ![...EDITABLE, 'withdrawn', 'sold'].includes(review_state)) fail()
+    return { id, details, stage, photo_count, created_at, submitted_at, free_listing, review_state,
+      review_note: review_state === 'rejected' ? review_note : null, confirmed_at, revision_of }
+  })
+  const last = listings.at(-1)
+  return { listings, next: page.length > PAGE_SIZE ? last.submitted_at + ',' + last.id : null }
+}
+
 async function photo(req, query, { actor, request, rows }) {
   const item = query.get('id')?.toLowerCase()
   const slot = query.get('slot')
   check(query.size === 3 && uuid(item) && /^[0-7]$/.test(slot))
-  const bytes = await readBody(req, MAX_JPEG)
-  if (!jpeg(bytes)) fail(400, 'invalid_photo')
-  const [row] = await rows('launch_reservations?select=id,user_id,stage,photo_count,details' +
+  const [row] = await rows('launch_reservations?select=id,user_id,stage,photo_count,details,review_state' +
     '&user_id=eq.' + actor + '&id=eq.' + item + '&limit=1')
   if (!row || row.user_id !== actor || row.id !== item) fail(404, 'not_found')
+  if (!(Number(slot) < row.photo_count)) fail(400, 'invalid_photo')
+  const path = '/storage/v1/object/launch-photos/' + actor + '/' + item + '/' + slot
+  const expected = row.details?.photo_hashes?.[slot]
+  if (req.method === 'GET') {
+    if (row.stage !== 'reserved' || !EDITABLE.includes(row.review_state)) fail(409, 'reservation_conflict')
+    const response = await request(path)
+    if (!response.ok || response.headers.get('content-type')?.split(';')[0] !== 'image/jpeg' ||
+        Number(response.headers.get('content-length')) > MAX_JPEG) fail(502, 'photo_unavailable')
+    const bytes = Buffer.from(await response.arrayBuffer())
+    if (bytes.length > MAX_JPEG || !jpeg(bytes) || createHash('sha256').update(bytes).digest('hex') !== expected) {
+      fail(502, 'photo_unavailable')
+    }
+    return bytes
+  }
   if (row.stage !== 'draft') fail(409, 'not_draft')
+  const bytes = await readBody(req, MAX_JPEG)
+  if (!jpeg(bytes)) fail(400, 'invalid_photo')
   const sha256 = createHash('sha256').update(bytes).digest('hex')
-  if (!(Number(slot) < row.photo_count) || row.details?.photo_hashes?.[slot] !== sha256) fail(400, 'invalid_photo')
+  if (expected !== sha256) fail(400, 'invalid_photo')
   // The begin RPC freezes these hashes. A concurrent retry can only write identical bytes.
-  const upload = await request('/storage/v1/object/launch-photos/' + actor + '/' + item + '/' + slot, {
+  const upload = await request(path, {
     method: 'POST', body: bytes,
     headers: {
       'Content-Type': 'image/jpeg', 'x-upsert': 'true', 'Cache-Control': 'max-age=0',
@@ -217,26 +262,60 @@ async function photo(req, query, { actor, request, rows }) {
   return { id: item, slot: Number(slot) }
 }
 
-async function save(req, { actor, request }) {
-  const bytes = await readBody(req, MAX_JSON)
-  let data
-  try { data = JSON.parse(bytes.toString('utf8')) } catch { fail(400, 'invalid_request') }
-  check(uuid(data?.id) && ['begin', 'reserve'].includes(data.action))
-  const begin = data.action === 'begin'
-  check(only(data, begin ? ['action', 'id', 'details', 'photoCount'] : ['action', 'id']))
-  const args = { item: data.id.toLowerCase(), actor }
-  if (begin) {
-    args.payload = validateDetails(data.details, data.photoCount)
-    args.photos = data.photoCount
-  }
-  const response = await request('/rest/v1/rpc/fs_launch_' + data.action, {
+async function rpc(request, name, args) {
+  const response = await request('/rest/v1/rpc/' + name, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args),
   })
   const result = await response.json()
   if (!response.ok) fail(...(RPC_ERRORS.get(result?.message) || []))
   if (result?.id !== args.item) fail()
+  return result
+}
+
+async function save(req, { actor, request, rows }) {
+  const bytes = await readBody(req, MAX_JSON)
+  let data
+  try { data = JSON.parse(bytes.toString('utf8')) } catch { fail(400, 'invalid_request') }
+  check(uuid(data?.id))
+  const id = data.id.toLowerCase()
+  if (['confirm', 'withdraw', 'sold'].includes(data.action)) {
+    const operation = data.action
+    check(operation === 'confirm' ? only(data, ['action', 'id', 'attest']) && data.attest === true :
+      only(data, ['action', 'id']))
+    const result = await rpc(request, 'fs_intake_manage', { actor, item: id, operation })
+    if (result.review_state !== { confirm: 'approved', sold: 'sold', withdraw: 'withdrawn' }[operation]) fail()
+    return { id, review_state: result.review_state }
+  }
+  if (data.action === 'reserve' && Object.hasOwn(data, 'revisionOf')) {
+    check(only(data, ['action', 'id', 'revisionOf']) && uuid(data.revisionOf) && id !== data.revisionOf.toLowerCase())
+    // The RPC verifies all new photo slots and retires the original in one transaction.
+    // The same pair of IDs is safe to replay after a lost response.
+    const result = await rpc(request, 'fs_intake_manage', {
+      item: data.revisionOf.toLowerCase(), actor, operation: 'replace', replacement: id,
+    })
+    if (result.review_state !== 'withdrawn') fail()
+    return { id, stage: 'reserved' }
+  }
+  check(['begin', 'reserve'].includes(data.action))
+  const begin = data.action === 'begin'
+  check(only(data, begin ? ['action', 'id', 'details', 'photoCount'] : ['action', 'id']))
+  const args = { item: id, actor }
+  if (begin) {
+    args.payload = validateDetails(data.details, data.photoCount)
+    args.photos = data.photoCount
+  }
+  const result = await rpc(request, 'fs_launch_' + data.action, args)
   if (result.stage === 'transferred') fail(409, 'not_draft')
   if (result.stage !== 'reserved' && !(begin && result.stage === 'draft')) fail()
+  // The original manifest RPCs return the stage on replay. A closed listing
+  // retains stage=reserved for its history, but must never get a fresh receipt.
+  if (result.stage === 'reserved') {
+    const [row] = await rows('launch_reservations?select=id,user_id,stage,review_state' +
+      '&user_id=eq.' + actor + '&id=eq.' + id + '&limit=1')
+    if (row?.id !== id || row.user_id !== actor || row.stage !== 'reserved' || !EDITABLE.includes(row.review_state)) {
+      fail(409, 'reservation_conflict')
+    }
+  }
   return { id: args.item, stage: result.stage }
 }
 
@@ -247,21 +326,13 @@ async function handle(req, res) {
     fail(405, 'invalid_request')
   }
   const db = await authenticated(req, res)
-  if (req.method === 'GET') {
-    const rows = await db.rows('launch_reservations?select=id,user_id,details,stage,photo_count,created_at,submitted_at,free_listing' +
-      '&user_id=eq.' + db.actor + '&order=created_at.desc,id.desc&limit=20')
-    const listings = rows.slice(0, 20).map(({ id, user_id, details, stage, photo_count, created_at, submitted_at, free_listing }) => {
-      if (user_id !== db.actor) fail()
-      return { id, details, stage, photo_count, created_at, submitted_at, free_listing }
-    })
-    return { listings }
-  }
   const query = new URL(req.url, 'https://localhost').searchParams
   const type = req.headers['content-type']?.split(';')[0].trim().toLowerCase()
   if (query.get('action') === 'photo') {
-    if (type !== 'image/jpeg') fail(400, 'invalid_photo')
+    if (req.method === 'POST' && type !== 'image/jpeg') fail(400, 'invalid_photo')
     return photo(req, query, db)
   }
+  if (req.method === 'GET') return receipts(query, db)
   check(!query.size && type === 'application/json')
   return save(req, db)
 }
@@ -273,6 +344,11 @@ module.exports = async function reservations(req, res) {
   try {
     const result = await handle(req, res)
     res.statusCode = 200
+    if (Buffer.isBuffer(result)) {
+      res.setHeader('Content-Type', 'image/jpeg')
+      res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+      return res.end(result)
+    }
     res.end(JSON.stringify(result))
   } catch (error) {
     const failure = error instanceof Failure

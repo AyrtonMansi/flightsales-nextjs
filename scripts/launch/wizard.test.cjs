@@ -4,14 +4,15 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { chromium } = require('@playwright/test');
 
 const types = { json:'application/json', html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2' };
 const seller = { id:'synthetic-owner', email:'owner@example.test', needsAbn:false };
 
-function mockService() {
+function mockService({pageSize=20, interruptUpload=true}={}) {
   const begins = [], uploads = [], receipts = [], errors = [];
+  const images = new Map(), changes = [], revisions = [];
   let active = seller, attempts = 0, lookups = 0;
   const server = http.createServer(async (req, res) => {
     function json(payload, status = 200) {
@@ -22,8 +23,18 @@ function mockService() {
       if (req.method === 'GET') {
         if (pathname === '/api/account') return json(active ? {user:active} : {error:'unauthorized'}, active ? 200 : 401);
         if (pathname === '/api/reservations') {
+          if (searchParams.get('action')==='photo') {
+            const key=searchParams.get('id')+'/'+searchParams.get('slot');
+            assert(images.has(key));
+            return res.writeHead(200,{'Content-Type':'image/jpeg'}).end(images.get(key));
+          }
           lookups++;
-          return json({listings:receipts});
+          const ordered=[...receipts].reverse();
+          const before=searchParams.get('before');
+          const start=before?ordered.findIndex(row=>row.submitted_at+','+row.id===before)+1:0;
+          const listings=ordered.slice(start,start+pageSize);
+          const last=listings.at(-1);
+          return json({listings,next:start+pageSize<ordered.length?last.submitted_at+','+last.id:null});
         }
         if (pathname === '/favicon.ico') return res.writeHead(204).end();
         assert.match(pathname, /^\/(?:(?:account|list|style)\.(?:html|css|js)|registry\/[A-Z0-9]\.json|assets\/[a-z-]+\.(?:woff2|svg))$/);
@@ -49,7 +60,8 @@ function mockService() {
         assert(body.length <= 2_000_000);
         assert.equal(createHash('sha256').update(body).digest('hex'), begins.at(-1).details.photo_hashes[slot]);
         uploads.push(slot);
-        if (uploads.length === 2) return json({error:'upload_failed'}, 503);
+        if (interruptUpload && uploads.length === 2) return json({error:'upload_failed'}, 503);
+        images.set(id+'/'+slot,body);
         return json({id,slot});
       }
       const data = JSON.parse(body);
@@ -58,10 +70,32 @@ function mockService() {
         const stage = receipts.some(row => row.id === data.id) ? 'reserved' : 'draft';
         return json({id:data.id,stage});
       }
+      if (['confirm','sold','withdraw'].includes(data.action)) {
+        const row=receipts.find(r=>r.id===data.id);
+        assert(row && !['sold','withdrawn'].includes(row.review_state));
+        if (data.action==='confirm') {
+          assert.equal(data.attest,true);
+          assert.equal(row.review_state,'approved');
+          row.confirmed_at=new Date().toISOString();
+        } else row.review_state=data.action==='sold'?'sold':'withdrawn';
+        changes.push(data);
+        return json({id:row.id,review_state:row.review_state});
+      }
       assert.equal(data.action, 'reserve');
       assert.equal(data.id, begins.at(-1).id);
+      if (data.revisionOf) {
+        revisions.push(data);
+        const prior=receipts.find(row=>row.id===data.revisionOf);
+        assert(prior && prior.id!==data.id);
+        if (prior.review_state==='withdrawn') {
+          assert(receipts.some(row=>row.id===data.id && row.revision_of===prior.id));
+          return json({id:data.id,stage:'reserved'});
+        }
+        prior.review_state='withdrawn';
+      }
       attempts++;
-      receipts.push({id:data.id, stage:'reserved', details:begins.at(-1).details});
+      receipts.push({id:data.id, stage:'reserved', review_state:'pending', submitted_at:new Date().toISOString(),
+        details:begins.at(-1).details, photo_count:begins.at(-1).photoCount, revision_of:data.revisionOf});
       // Simulate a committed reservation whose response never reaches the seller.
       if (attempts === 1) return res.writeHead(200, {'Content-Type':'application/json'}).end('{"id":');
       return json({id:data.id,stage:'reserved'});
@@ -70,20 +104,20 @@ function mockService() {
       json({error:'unavailable'}, 500);
     }
   });
-  return {server, begins, uploads, receipts, errors, lookups:() => lookups};
+  return {server, begins, uploads, receipts, errors, images, changes, revisions, lookups:() => lookups};
 }
 
-async function syntheticPhoto(page, width) {
-  const data = await page.evaluate(w => {
+async function syntheticPhoto(page, width, format='png') {
+  const data = await page.evaluate(([w,type]) => {
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = 480;
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = w > 1000 ? '#4466bb' : '#225588';
     ctx.fillRect(0,0,w,480);
-    return canvas.toDataURL('image/png').split(',')[1];
-  }, width);
-  return {name:'synthetic-' + width + '.png', mimeType:'image/png', buffer:Buffer.from(data,'base64')};
+    return canvas.toDataURL('image/'+type).split(',')[1];
+  }, [width,format]);
+  return {name:'synthetic-' + width + '.'+format, mimeType:'image/'+format, buffer:Buffer.from(data,'base64')};
 }
 
 test('signed-in seller can retry a photo failure and recover a lost receipt without duplicates', async t => {
@@ -204,6 +238,137 @@ test('signed-in seller can retry a photo failure and recover a lost receipt with
   await field('manufacturer').fill('Temporary draft');
   await find('#logout').click();
   await page.waitForFunction(() => !document.querySelector('[name=manufacturer]').value);
+  assert.deepEqual(api.errors,[]);
+});
+
+test('seller manages paged receipts, recovers private photos and retries an atomic edit after a lost response', async t => {
+  const api=mockService({pageSize:1,interruptUpload:false});
+  await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>api.server.close());
+  const origin='http://127.0.0.1:'+api.server.address().port;
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:320,height:812},reducedMotion:'reduce',serviceWorkers:'block'});
+  page.setDefaultTimeout(10000);
+  page.on('pageerror',e=>api.errors.push(e));
+  const find=selector=>page.locator(selector);
+  const action=name=>find('#receipts').getByRole('button',{name,exact:true}).click();
+  const checkFit=async()=>assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+  let corrupt=true;
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin) {
+      api.errors.push(new Error('Unexpected external request'));
+      return route.abort();
+    }
+    if(corrupt && route.request().method()==='GET' && url.searchParams.get('slot')==='1') {
+      return route.fulfill({contentType:'image/jpeg',body:Buffer.from('wrong bytes')});
+    }
+    return route.continue();
+  });
+  const source=randomUUID(), older=randomUUID(), photo_hashes=[];
+  for(const [slot,width] of [950,1400].entries()) {
+    const {buffer}=await syntheticPhoto(page,width,'jpeg');
+    api.images.set(source+'/'+slot,buffer);
+    photo_hashes.push(createHash('sha256').update(buffer).digest('hex'));
+  }
+  const details={manufacturer:'Cessna',model:'182',year:2016,city:'Brisbane',ttaf:830.75,eng_hours:0,
+    price:275000,description:'Synthetic aircraft for a seller editing test.',category:'Single Engine Piston',
+    condition:'Pre-Owned',state:'QLD',rego:'VH-ABC',authority:true,photo_hashes};
+  const row={id:source,details,submitted_at:'2026-12-13T11:55:06.123456+00:00',photo_count:2,stage:'reserved',review_state:'approved'};
+  api.receipts.push({...row,id:older,details:{...details,rego:'VH-DEF'},review_state:'rejected',
+    review_note:'Please add a cabin photo. <img src=x>'},row);
+  await page.goto(origin+'/list.html');
+  await find('#receipts summary').click();
+  await find('#receipts').getByText(/VH-ABC/).waitFor();
+  await checkFit();
+  page.once('dialog',dialog=>dialog.dismiss());
+  await action('Confirm availability');
+  assert.equal(api.changes.length,0);
+  let prompt;
+  page.once('dialog',dialog=>{prompt=dialog.message();return dialog.accept();});
+  await action('Confirm availability');
+  await find('#receipts').getByText(/Availability confirmed/).waitFor();
+  assert.match(prompt,/VH-ABC.*still available.*authorise FlightSales/s);
+  assert.deepEqual(api.changes,[{action:'confirm',id:source,attest:true}]);
+  row.confirmed_at=new Date(Date.now()-49*60*60*1000).toISOString();
+  await action('Refresh listings');
+  await find('#receipts').getByText(/Reconfirm availability within 48 hours/).waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await action('Reconfirm availability');
+  await find('#receipts').getByText(/Availability confirmed/).waitFor();
+  assert.deepEqual(api.changes[1],{action:'confirm',id:source,attest:true});
+  await action('Older listings');
+  await find('#receipts').getByText(/Changes requested.*cabin photo/).waitFor();
+  assert.equal(await find('#receipts img').count(),0);
+  await action('Newer listings');
+  await find('#receipts').getByText(/VH-ABC/).waitFor();
+  await find('[name=rego]').fill('XYZ');
+  await action('Edit listing');
+  await find('#receipts').getByText(/couldn’t recover all the photos/).waitFor();
+  assert.equal(await find('[name=rego]').inputValue(),'XYZ');
+  assert.equal(await find('#revision').isVisible(),false);
+  corrupt=false;
+  page.once('dialog',dialog=>dialog.accept());
+  await action('Edit listing');
+  await find('#revision').waitFor();
+  await find('#list-review').waitFor();
+  assert.equal(await find('[name=authority]').isChecked(),false);
+  assert.equal(await find('#review-photos img').count(),2);
+  assert.equal(await find('[name=eng_hours]').inputValue(),'0');
+  await checkFit();
+  await find('[data-edit="3"]').click();
+  await find('[name=price]').fill('260,000');
+  await find('#list-next').click();
+  await page.getByRole('button',{name:/Make cover/}).click();
+  await find('#list-next').click();
+  await find('#draft-save').click();
+  await find('#draft-restore').waitFor();
+  await page.reload();
+  await find('#draft-restore').click();
+  await find('#revision').waitFor();
+  assert.equal(await find('[name=authority]').isChecked(),false);
+  await find('#review-photos img').first().evaluate(image=>image.decode());
+  assert.equal(await find('#review-photos img').first().evaluate(image=>image.naturalWidth),1400);
+  await find('#list-next').click();
+  assert.equal(api.begins.length,0);
+  await find('[name=authority]').check();
+  await find('#list-next').click();
+  await find('#submit-error').getByText(/Connection interrupted/).waitFor();
+  assert.equal(api.receipts.length,3);
+  assert.equal(row.review_state,'withdrawn');
+  await find('#list-next').click();
+  await find('#list-success').waitFor();
+  assert.match(await find('#list-success h2').textContent(),/Changes submitted/);
+  assert.equal(api.revisions.length,2);
+  assert.deepEqual(api.revisions[0],api.revisions[1]);
+  assert.equal(api.revisions[0].revisionOf,source);
+  const replacement=api.receipts.at(-1);
+  assert.notEqual(replacement.id,source);
+  assert.equal(await find('#reservation-id').textContent(),replacement.id);
+  assert.equal(replacement.details.price,260000);
+  assert.deepEqual(replacement.details.photo_hashes,[...photo_hashes].reverse());
+  assert.deepEqual(api.uploads,[0,1]);
+  assert.equal(api.receipts.length,3);
+  await page.setViewportSize({width:1024,height:820});
+  await find('#receipts summary').click();
+  await find('#receipts').getByText(/Awaiting review/).waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await action('Mark sold');
+  await find('#receipts').getByText('Sold',{exact:true}).waitFor();
+  assert.equal(await find('#list-success').isVisible(),false);
+  assert.equal(await find('#receipts li button').count(),0);
+  await action('Older listings');
+  await find('#receipts').getByText(/Withdrawn from launch/).waitFor();
+  assert.equal(await find('#receipts li button').count(),0);
+  await action('Older listings');
+  await find('#receipts').getByText(/VH-DEF/).waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await action('Withdraw');
+  await find('#receipts').getByText(/Withdrawn from launch/).waitFor();
+  assert.equal(await find('#receipts li button').count(),0);
+  assert.deepEqual(api.changes.slice(-2),[{action:'sold',id:replacement.id},{action:'withdraw',id:older}]);
+  await checkFit();
   assert.deepEqual(api.errors,[]);
 });
 
