@@ -12,6 +12,20 @@ const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const states=['pending','approved','rejected','withdrawn','sold'];
 export const dynamic='force-dynamic';
 
+async function providerSummary(client) {
+  if (process.env.VERCEL_ENV!=='production'||!process.env.RESEND_WEBHOOK_SECRET) return {state:'off'};
+  try {
+    const {data,error}=await client.rpc('fs_mail_outcomes_24h').abortSignal(AbortSignal.timeout(3500));
+    if (error||!data) return {state:'unavailable'};
+    const totals={state:'available'};
+    for (const kind of ['delivered','delayed','failed','bounce_review','hard_bounce','complaint','suppressed']) {
+      if (!Number.isSafeInteger(data[kind])||data[kind]<0) return {state:'unavailable'};
+      totals[kind]=data[kind];
+    }
+    return totals;
+  } catch { return {state:'unavailable'}; }
+}
+
 export async function GET(request) {
   try {
     const auth=await requireAdmin(request);
@@ -29,7 +43,7 @@ export async function GET(request) {
         counts[key]=data[key];
       }
       if (counts.due>counts.queued || counts.overdue>counts.due || counts.urgent>counts.queued) return missing();
-      return json({...counts,enabled:mailEnabled('LAUNCH_EMAILS_ENABLED')});
+      return json({...counts,enabled:mailEnabled('LAUNCH_EMAILS_ENABLED'),provider:await providerSummary(client)});
     }
     const id=params.get('id');
     if (id!==null) {

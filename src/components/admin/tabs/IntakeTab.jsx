@@ -11,6 +11,23 @@ const outcomes={
   listing_changed:'Marketplace listing has changed. Check the original details before reopening.',
   photo_check:'Photo verification required', eligible:'Qualifies for launch',
 };
+function ProviderOutcomes({provider}) {
+  if (provider?.state==='off') return <p>Provider event reporting is off. Check delivery directly with the provider.</p>;
+  if (provider?.state!=='available') return <p>Provider events unavailable. Check delivery directly before following up.</p>;
+  const {delivered,delayed,failed,bounce_review,hard_bounce,complaint,suppressed}=provider;
+  return <div style={{marginTop:10}}>
+    <strong>All FlightSales email events received in the past 24 hours</strong>
+    {delivered+delayed+failed+bounce_review+hard_bounce+complaint+suppressed===0?
+      <p>No events recorded. Confirm the connection with the provider.</p>:<>
+      <p>{delivered} delivered · {delayed} delayed · {failed} failed · {bounce_review} bounces to review</p>
+      <p>{hard_bounce} permanent bounces · {complaint} complaints · {suppressed} suppressed by provider</p>
+      <p>One message can have several events. Delivery confirms mail server acceptance only.</p>
+      {!!(failed||bounce_review||hard_bounce||complaint||suppressed)&&
+        <p>Check provider details and reconcile blocked addresses in the private CRM before follow-up.</p>}
+    </>}
+  </div>;
+}
+
 function SellerNotices() {
   const [check,setCheck]=useState(null);
   async function inspect() {
@@ -34,6 +51,7 @@ function SellerNotices() {
       {check.urgent>0&&<p><strong>{check.urgent} at risk of missing the retry window.</strong></p>}
       {!!(check.overdue||check.urgent||check.held_24h||(!check.enabled&&check.queued))&&
         <p>Review the schedule and provider receipts before following up. Avoid duplicate sends.</p>}
+      <ProviderOutcomes provider={check.provider}/>
     </div>}
   </div>;
 }

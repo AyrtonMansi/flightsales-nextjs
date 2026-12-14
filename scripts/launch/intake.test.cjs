@@ -18,7 +18,11 @@ async function run(opts={}) {
   const record={id:item,user_id:'seller',stage:'reserved',is_test:false,review_state:'pending', ...opts.reservation}
   const owner={id:'seller',email:'seller@example.invalid',email_confirmed_at:'2026-01-01',...opts.owner}
   const adminC={
-    async rpc(name){lookups.push(name);return {data:opts.summary,error:opts.unavailable}},
+    rpc(name){
+      lookups.push(name)
+      if(name==='fs_mail_outcomes_24h')return {abortSignal:async()=>({data:opts.feedback,error:opts.providerDown})}
+      return {data:opts.summary,error:opts.unavailable}
+    },
     from(name){
       if (name==='admin_audit') return {insert:async value=>{
         writes.push(value)
@@ -44,7 +48,7 @@ async function run(opts={}) {
     '@/lib/ratelimit':{rateLimit:async()=>({ok:!opts.limited})},
     'node:crypto':require('node:crypto'),
   }
-  new vm.Script(code).runInNewContext({exports,URL,Response,require:name=>mocks[name]})
+  new vm.Script(code).runInNewContext({exports,URL,Response,AbortSignal,process:{env:opts.feedback?{VERCEL_ENV:'production',RESEND_WEBHOOK_SECRET:true}:{}},require:name=>mocks[name]})
   const response=opts.summary ? await exports.GET(new Request('https://local.invalid/api/admin/intake?summary=delivery')) : await exports.POST(new Request('https://local.invalid/api/admin/intake',{
     method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({id:item,action:'verify_contact',...opts.extra}),
@@ -89,8 +93,16 @@ test('staff queue summary excludes contacts, never claims work and distinguishes
   const off=await run({summary})
   assert.deepEqual(off.lookups,['fs_launch_delivery_summary'])
   assert.deepEqual(off.writes,[])
-  assert.deepEqual(off.result,{...counts,enabled:false})
-  assert.deepEqual((await run({summary,enabled:true})).result,{...counts,enabled:true})
+  assert.deepEqual(off.result,{...counts,enabled:false,provider:{state:'off'}})
+  assert.deepEqual((await run({summary,enabled:true})).result,{...counts,enabled:true,provider:{state:'off'}})
+  const events={delivered:4,delayed:1,failed:0,hard_bounce:1,bounce_review:0,complaint:1,suppressed:0}
+  const feedback={...events,recipient:'synthetic@example.invalid'}
+  const report=await run({summary,feedback})
+  assert.deepEqual(report.lookups,['fs_launch_delivery_summary','fs_mail_outcomes_24h'])
+  assert.deepEqual(report.result.provider,{...events,state:'available'})
+  for(const extra of [{providerDown:true},{feedback:{...events,failed:-1}},{feedback:{}}]){
+    assert.deepEqual((await run({summary,feedback,...extra})).result,{...counts,enabled:false,provider:{state:'unavailable'}})
+  }
   for(const overrides of [{unavailable:true},{summary:{}},{summary:{...summary,due:99}},{summary:{...summary,held_24h:-1}}]){
     assert.equal((await run({summary,...overrides})).status,503)
   }
