@@ -88,3 +88,39 @@ test('enquiry retains contact information through a service failure and retry',a
   await expect(page.getByText('Enquiry Sent',{exact:true})).toBeVisible();
   expect(attempts[3]).not.toBe(attempts[0]);
 });
+
+test('an in-flight enquiry survives Escape and backdrop clicks, then retries with the same receipt ID',async ({page})=>{
+  const attempts=[];
+  await page.clock.install();
+  await page.route('**/api/enquiries',route=>{
+    attempts.push(route.request().postDataJSON().requestId);
+    // Leave the first request unanswered until the client aborts it.
+    if(attempts.length===1) return;
+    return route.fulfill({json:{ok:true,id}});
+  });
+  await page.goto('/listings/'+id);
+  await page.getByRole('button',{name:'Contact seller',exact:true}).click();
+  const dialog=page.getByRole('dialog',{name:'Contact Seller'});
+  await dialog.getByLabel('Full Name *').fill('Test Buyer');
+  await dialog.getByLabel('Email *',{exact:true}).fill('buyer@example.test');
+  const note='Can I inspect the aircraft this weekend?';
+  await dialog.getByLabel('Message *').fill(note);
+  const send=dialog.getByRole('button',{name:'Send Enquiry'});
+  const close=dialog.getByRole('button',{name:'Close enquiry'});
+  await send.click();
+  await expect.poll(()=>attempts.length).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await page.locator('.fs-modal-overlay').click({position:{x:2,y:2}});
+  await expect(dialog).toBeVisible();
+  await expect(close).toBeDisabled();
+  await page.clock.fastForward(16000);
+  await expect(dialog.getByRole('alert')).toContainText('try again');
+  await expect(close).toBeEnabled();
+  await expect(dialog.getByLabel('Message *')).toHaveValue(note);
+  await send.click();
+  await expect(page.getByRole('dialog',{name:'Enquiry Sent'})).toBeVisible();
+  expect(attempts[0]).toMatch(/^[a-f0-9-]{36}$/i);
+  expect(attempts[1]).toBe(attempts[0]);
+  expect(attempts).toHaveLength(2);
+});
