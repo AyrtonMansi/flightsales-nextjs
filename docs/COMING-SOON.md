@@ -9,7 +9,7 @@ The integrated deployment serves the public landing page, seller flow and approv
 3. Sign in by email on the same browser and host. Business accounts require an active ABN. Verification of the business and approval of the public dealer badge are separate decisions.
 4. Confirm authority, review the details and submit. A free listing is secured only after the server confirms the reservation and returns a reference. Drafts and email links do not count. No payment or card is required. Retry a failed upload from the same form. Check **Manage my listings** before starting over.
 5. Review, edit, withdraw, mark sold or confirm availability there. Edits take effect only once the new upload completes. Resubmission requires review. An approved seller must reconfirm within 48 hours before opening.
-6. After opening, this address remains available to manage reservations already in progress. A late approval needs a fresh seller confirmation to publish. Use the dashboard to manage published listings and the normal seller flow to create new ones. During a pause, contact support if a transferred aircraft changes or sells. Do not reopen with stale records.
+6. After opening, this address remains available to manage reservations already in progress. A late approval needs a fresh seller confirmation to publish. Sellers who used a launch email link can choose **Set your marketplace password** with the same email address. Their launch cookie is separate from a marketplace session. Use the dashboard to manage published listings and the normal seller flow to create new ones. During a pause, contact support if a transferred aircraft changes or sells. Do not reopen with stale records.
 
 ## Verification
 

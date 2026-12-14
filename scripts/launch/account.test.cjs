@@ -332,3 +332,17 @@ test('an uninitialised release prevents enrolment and does not send email', asyn
   await denied(503,'unavailable',start)
   assert.equal(calls.some(c=>c.pathname==='/auth/v1/otp'),false)
 })
+
+test('linked dealers and changed or incomplete ABNs require review without granting a badge',async t=>{
+  const config={}
+  const calls=mock(t,config)
+  for (const facts of [{pending_dealer:true},{is_dealer:true},{dealer_id:seller.id},{role:'dealer'},
+      {...business,abn_verified_at:seller.email_confirmed_at,abn:abn.abn,abn_status:'Cancelled'},
+      {...business,abn_verified_at:seller.email_confirmed_at,abn:abn.abn}]) {
+    config.profiles=[{...profile,...facts}]
+    const result=await request(undefined,session)
+    assert.deepEqual(result.body.user,{id:seller.id,email:seller.email,business:true,needsAbn:true,businessReview:true})
+    await denied(403,'verification_required',abn,session)
+  }
+  assert.ok(!calls.some(c=>c.method==='PATCH' || c.pathname.includes('AbnDetails')))
+})

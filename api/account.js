@@ -61,14 +61,20 @@ async function account(access) {
   if (!access) failure(401,'unauthorized');
   const user=await backend('/auth/v1/user',{token:access});
   if (!user?.id || user.is_anonymous || !user.email_confirmed_at || !user.email) failure(403,'unverified');
-  const profiles=await backend('/rest/v1/profiles?select=account_type,abn_verified_at,suspended_at,role&id=eq.'+encodeURIComponent(user.id),{service:true});
+  const profiles=await backend('/rest/v1/profiles?select=account_type,abn_verified_at,abn_status,abn,suspended_at,role,is_dealer,pending_dealer,dealer_id&id=eq.'+encodeURIComponent(user.id),{service:true});
   const profile=profiles?.[0];
   if (!profile) failure(403,'profile_required');
   if (profile.suspended_at || profile.role==='admin') failure(403,'forbidden');
-  return {id:user.id,email:user.email,business:profile.account_type==='business',needsAbn:profile.account_type==='business'&&!profile.abn_verified_at};
+  const business=profile.account_type==='business'||profile.role==='dealer'||profile.is_dealer===true||
+    profile.pending_dealer===true||profile.dealer_id!=null;
+  const needsAbn=business && (!profile.abn_verified_at||!profile.abn?.trim()||profile.abn_status?.toLowerCase()!=='active');
+  // A linked business or changed ABN needs an operator to reconcile the
+  // existing record. Retain access to receipts and withdrawal in the meantime.
+  const review=needsAbn && (profile.account_type!=='business'||!!profile.abn_verified_at);
+  return {id:user.id,email:user.email,business,needsAbn,...(review?{businessReview:true}:{})};
 }
 async function verifyBusiness(user,abn) {
-  if (!user.needsAbn || !env.ABR_GUID) failure(403,'verification_required');
+  if (!user.needsAbn || user.businessReview || !env.ABR_GUID) failure(403,'verification_required');
   if (typeof abn!=='string' || !/^\d{11}$/.test(abn) ||
     [10,1,3,5,7,9,11,13,15,17,19].reduce((total,w,i)=>total+w*(Number(abn[i])-(i===0?1:0)),0)%89) failure(400,'invalid_abn');
   await throttle('business:'+user.id,5);

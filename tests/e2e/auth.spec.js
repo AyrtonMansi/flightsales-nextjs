@@ -62,3 +62,9 @@ test.describe('Auth form', () => {
     await expect(submit).toBeEnabled();
   });
 });
+
+test('a launch seller can set a marketplace password with the original address',async({page})=>{
+  await page.goto('/login?reset=1');
+  await expect(page.locator('#auth-reset-email')).toBeVisible();
+  await expect(page.getByText(/use the same email to access your aircraft/)).toBeVisible();
+});

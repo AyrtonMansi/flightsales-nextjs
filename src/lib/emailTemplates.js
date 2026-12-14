@@ -50,15 +50,19 @@ function btn(href, label) {
 function launchNotice(reference, subject, message, published = false) {
   const url = SITE + (published ? '/dashboard' : '/list.html');
   const label = published ? 'Manage my aircraft' : 'Manage my listings';
+  const firstVisit = 'Used an email link to list? Set a marketplace password with the same email address to access your existing aircraft.';
+  const setupUrl = SITE + '/login?reset=1';
   return {
     subject,
     html: shell({
       preheader: message,
       body: `<h2>${escape(subject)}</h2><p>${escape(message)}</p>
         <p>Listing reference <strong>${escape(reference)}</strong></p>
-        ${btn(url, label)}<p>For help, reply to this email and include your listing reference.</p>`,
+        ${btn(url, label)}
+        ${published ? `<p>${escape(firstVisit)} <a href="${escape(setupUrl)}">Set my password</a></p>` : ''}
+        <p>For help, reply to this email and include your listing reference.</p>`,
     }),
-    text: `${message}\n\nListing reference ${reference || ''}\n${label} at ${url}\n\nFor help, reply to this email and include your listing reference.`,
+    text: `${message}\n\nListing reference ${reference || ''}\n${label} at ${url}${published ? `\n\n${firstVisit}\n${setupUrl}` : ''}\n\nFor help, reply to this email and include your listing reference.`,
   };
 }
 

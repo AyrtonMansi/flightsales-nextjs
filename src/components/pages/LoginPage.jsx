@@ -226,7 +226,7 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
                 </div>
               ) : (
                 <>
-                  <p style={{ fontSize: 14, color: "var(--fs-ink-3)", marginBottom: 16 }}>Enter your email and we'll send you a link to reset your password.</p>
+                  <p style={{ fontSize: 14, color: "var(--fs-ink-3)", marginBottom: 16 }}>Enter your email to choose a password. If you listed before launch, use the same email to access your aircraft.</p>
                   <div className="fs-form-group">
                     <label className="fs-form-label" htmlFor="auth-reset-email">Email *</label>
                     <input id="auth-reset-email" className="fs-form-input" type="email" placeholder="you@email.com" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" style={{ fontSize: 15 }} />

@@ -222,6 +222,10 @@ test('seller notices keep private data out of messages and only an actual transf
     assert.match(html, /&lt;script&gt;/)
     assert.match(text, event === 'transferred' ? /\/dashboard/ : /\/list\.html/)
     assert.equal(/is live/.test(subject), event === 'transferred')
+    for (const format of [text,html]) {
+      assert.equal(format.includes('/login?reset=1'),event==='transferred')
+      if (event==='transferred') assert.match(format,/same email address/)
+    }
   }
   for (const name of ['onboarding.day2', 'onboarding.day7', 'search.digest']) {
     const { html, text } = renderTemplate(name, { matchCount: 1, searchName: 'Synthetic' })

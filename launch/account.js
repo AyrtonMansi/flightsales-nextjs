@@ -270,6 +270,10 @@
       await start();
     });
     refresh();
+    if (user.businessReview) {
+      panel.insertAdjacentHTML('beforeend','<p>We need to check the business details on your account before you can list. You can still manage existing submissions.</p><a class="plain" href="/#support">Get listing help</a>');
+      return;
+    }
     if (user.needsAbn) {
       panel.insertAdjacentHTML('beforeend','<form id="abn-form"><h2>Verify your business</h2><p>We’ll check the business number against the Australian Business Register. Public dealer verification requires a separate review.</p><label>Australian business number<input name="abn" inputmode="numeric" required maxlength="14" autocomplete="off"></label><button class="pill" type="submit">Check ABN</button></form>');
       const form=panel.querySelector('#abn-form');
@@ -344,7 +348,7 @@
       mode=result.mode;
       if (mode) {
         document.querySelector('.list-intro').innerHTML='<p class="eyebrow">Launch sellers</p><h1>Manage your <em>aircraft.</em></h1><p>Sign in with the same email to review your existing free submissions.</p>';
-        if(mode==='open') document.querySelector('.list-intro').insertAdjacentHTML('beforeend','<a class="plain" href="/dashboard">Marketplace dashboard</a>');
+        if(mode==='open') document.querySelector('.list-intro').insertAdjacentHTML('beforeend','<a class="plain" href="/dashboard">Marketplace dashboard</a><p>First visit after launch? <a href="/login?reset=1">Set your marketplace password</a> using your listing email.</p>');
       }
       if (result.user) showUser(result.user);
       else if (result.siteKey && mode) login(result.siteKey);

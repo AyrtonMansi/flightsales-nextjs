@@ -512,7 +512,8 @@ test('after opening, manage an existing free listing and keep the new intake for
   await page.goto(origin+'/list.html');
   await page.getByRole('button',{name:'Edit listing'}).waitFor();
   assert.equal(await page.locator('#wizard').isVisible(),false);
-  assert.equal(await page.locator('.list-intro a').getAttribute('href'),'/dashboard');
+  assert.equal(await page.locator('.list-intro a').first().getAttribute('href'),'/dashboard');
+  assert.equal(await page.getByRole('link',{name:'Set your marketplace password'}).getAttribute('href'),'/login?reset=1');
   await page.getByRole('button',{name:'Edit listing'}).click();
   await page.locator('#review-name').waitFor();
   assert.match(await page.locator('#review-name').textContent(),/2017 Cessna 182/);
