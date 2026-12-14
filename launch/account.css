@@ -1,0 +1,13 @@
+#account{padding:clamp(18px,4vw,32px);border-radius:20px;background:#f2f8fd;border:1px solid #dceaf5;overflow-wrap:anywhere}
+#account h2{font-size:clamp(28px,4vw,37px);margin:0 0 12px}
+#account p,#account small{margin:5px 0 12px;color:#45586a;line-height:1.55;max-width:560px}
+#account .privacy,#account small{font-size:13px;margin:14px 0 0;display:block}
+#account label{margin:18px 0 10px}
+#account input,#account select{display:block;width:min(100%,480px);font:400 16px Inter,Arial,sans-serif;border-radius:10px;padding:13px;border:1px solid #b7cbdc;background:white;color:inherit;margin:6px 0 14px}
+#account button:disabled{opacity:.52;cursor:wait}
+#account .account-row{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;font-size:15px;font-weight:600}
+#account #logout,#account .plain{font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px;margin-right:12px;min-height:38px}
+#account div[role=status]:not(:empty){font-size:14px;color:#993e0a;padding:12px 0}
+#account li{font-size:15px;padding-bottom:12px}#account ul{padding-left:16px}#account summary{font-size:15px}
+#account form#abn-form{margin-top:20px}#human{margin:16px 0;min-height:60px;max-width:495px}
+@media(max-width:380px){#account{padding:15px 12px}#account .pill{padding:12px;font-size:14px}#human{margin-inline:-9px}}

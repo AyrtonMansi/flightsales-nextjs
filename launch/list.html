@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>List your aircraft for free at launch | FlightSales Australia</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/account.css">
+  <link rel="stylesheet" href="/list.css">
+  <script defer src="/account.js"></script>
+  <script defer src="/list.js"></script>
+</head>
+<body>
+<header class="top">
+  <nav class="wide" aria-label="Main">
+    <a href="/" class="logo" aria-label="FlightSales Australia home"><img width="33" height="33" src="/assets/mark.svg" alt=""><span>FlightSales<span>.com.au</span></span></a>
+    <a href="/#support" class="plain" target="_blank" rel="noopener" aria-label="Listing help (opens in a new tab)">Listing help</a>
+  </nav>
+</header>
+<main class="list-page">
+  <div class="list-intro">
+    <p class="eyebrow"><i></i>Free at launch</p>
+    <h1>List your <em>aircraft.</em></h1>
+    <p>Prepare your listing now. We’ll review it before it goes public at launch. No payment details needed.</p>
+  </div>
+  <noscript>Enable JavaScript to sign in and prepare your aircraft listing.</noscript>
+  <section id="account"></section>
+  <section id="wizard" hidden>
+    <form id="list-form" method="post" autocomplete="off" novalidate>
+      <ol id="list-steps" aria-label="Listing progress">
+        <li aria-current="step">Details</li><li>Photos</li><li>Review</li>
+      </ol>
+      <fieldset id="list-fields">
+        <legend class="visually-hidden">Free launch listing</legend>
+        <section id="list-details" class="list-step">
+          <h2 tabindex="-1">Aircraft details</h2>
+          <p>Complete all fields unless marked optional.</p>
+          <div class="list-grid">
+            <label>Manufacturer
+              <input name="manufacturer" required maxlength="80" placeholder="Cessna" list="list-makes">
+              <datalist id="list-makes"></datalist>
+            </label>
+            <label>Model<input name="model" required maxlength="80" placeholder="182 Skylane"></label>
+            <label>Aircraft type<select name="category" required><option value="">Select type</option></select></label>
+            <label>Condition<select name="condition" required><option value="">Select condition</option></select></label>
+            <label>Year of manufacture<input name="year" type="number" inputmode="numeric" min="1903" required placeholder="2008"></label>
+            <label>Registration <span>(optional)</span><input name="rego" maxlength="16" autocapitalize="characters" spellcheck="false" placeholder="VH-ABC"></label>
+            <label>Total airframe hours<input name="ttaf" type="number" inputmode="decimal" min="0" max="999999.99" step="0.01" required placeholder="1250.5"></label>
+            <label>Engine hours <span>(optional)</span><input name="eng_hours" type="number" inputmode="decimal" min="0" max="999999.99" step="0.01" placeholder="250.5"></label>
+            <label>City or town<input name="city" required maxlength="80" placeholder="Toowoomba"></label>
+            <label>State or territory<select name="state" required><option value="">Select location</option></select></label>
+            <label>Asking price (AUD)<input name="price" required inputmode="numeric" maxlength="15" placeholder="250,000"></label>
+            <label class="list-wide">Description
+              <span class="list-hint" id="description-hint">Include equipment, maintenance and recent upgrades. Leave out personal contact details.</span>
+              <textarea name="description" rows="5" minlength="20" maxlength="4000" required aria-label="Description" aria-describedby="description-hint description-count"></textarea>
+              <span id="description-count">20 characters minimum · 0 / 4,000</span>
+            </label>
+          </div>
+        </section>
+        <section id="list-photos" class="list-step" hidden>
+          <h2 tabindex="-1">Aircraft photos</h2>
+          <p>Add 1–8 photos. A clear exterior view works well as your cover. Include the cabin and instrument panel if you can.</p>
+          <input type="file" id="list-files" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple hidden>
+          <button id="choose-photos" type="button">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+              <path d="M30 21v7a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3h14M4 25l8-8 8 8 4-4 6 6M29 4v10m-5-5h10"/><circle cx="19" cy="14" r="2"/>
+            </svg>
+            <strong>Choose photos</strong>
+            <span>JPEG, PNG or WebP. We’ll resize them for you.</span>
+          </button>
+          <p id="photo-progress" role="status">Photos stay on this device until you submit.</p>
+          <p id="photo-error" role="alert"></p>
+          <ol id="chosen-photos" class="photo-grid" aria-label="Selected photos"></ol>
+        </section>
+        <section id="list-review" class="list-step" hidden>
+          <h2 tabindex="-1">Review your listing</h2>
+          <div class="review-title"><h3 id="review-name"></h3><button class="plain" type="button" data-edit="0">Edit details</button></div>
+          <dl id="review-details"></dl>
+          <p id="review-description"></p>
+          <div class="review-title"><h3>Photos</h3><button class="plain" type="button" data-edit="1">Edit photos</button></div>
+          <ol id="review-photos" class="photo-grid" aria-label="Photos in listing order"></ol>
+          <label class="list-authority">
+            <input type="checkbox" name="authority" required>
+            <span>I’m authorised to sell this aircraft and use these photos. I confirm the details are accurate and authorise FlightSales to publish this listing at launch if approved.</span>
+          </label>
+          <p id="submit-progress" role="status"></p>
+          <p id="submit-error" role="alert" tabindex="-1"></p>
+        </section>
+        <div class="list-actions">
+          <button type="button" class="plain" id="list-back" hidden>Back</button>
+          <button type="submit" class="pill" id="list-next">Continue to photos</button>
+        </div>
+      </fieldset>
+    </form>
+    <section id="list-success" hidden>
+      <p class="eyebrow"><i></i>Awaiting review</p>
+      <h2 tabindex="-1">Free listing secured</h2>
+      <p>Your listing is private while we review it. If approved, it will appear when FlightSales launches. There’s no listing fee.</p>
+      <p>Keep your listing reference for any questions or changes.</p>
+      <strong id="reservation-id"></strong>
+      <div class="list-actions">
+        <a class="plain" href="/">Back to FlightSales</a>
+        <button type="button" class="pill" id="list-another">List another aircraft</button>
+      </div>
+    </section>
+  </section>
+</main>
+<footer class="wide"><a class="logo" href="/"><img src="/assets/mark.svg" width="26" height="26" alt=""><span>FlightSales<span>.com.au</span></span></a><span>Australian aircraft marketplace</span></footer>
+</body>
+</html>

@@ -1,0 +1,75 @@
+.list-page { width: min(90%, 780px); margin: clamp(34px, 5vw, 70px) auto 64px; }
+.list-intro { margin-bottom: 30px; }
+.list-intro .eyebrow { margin-bottom: 16px; }
+.list-intro .eyebrow, #list-success .eyebrow { justify-content: flex-start; }
+.list-intro h1 { font-size: clamp(40px, 7vw, 64px); }
+.list-intro p:last-child { max-width: 540px; margin-top: 16px; color: var(--muted); line-height: 1.6; text-wrap: pretty; }
+footer.wide { border-top: 1px solid var(--line); }
+#wizard { margin-top: 32px; }
+#wizard [hidden] { display: none; }
+#wizard .visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
+#list-steps { display: flex; gap: 10px; margin: 0 0 32px; padding: 0; list-style: none; counter-reset: stage; }
+#list-steps li { flex: 1; display: flex; align-items: center; gap: 10px; padding-bottom: 15px; font-weight: 600; font-size: 15px; color: #16597e; border-bottom: 3px solid #2995d0; }
+#list-steps li::before { counter-increment: stage; content: counter(stage); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--sky); font-size: 13px; }
+#list-steps li[aria-current] { color: var(--ink); border-color: var(--ink); }
+#list-steps li[aria-current]::before { color: white; background: var(--ink); }
+#list-steps li[aria-current] ~ li { color: #596775; border-color: var(--line); }
+#list-steps li[aria-current] ~ li::before { background: #f3f5f7; }
+#list-fields { min-width: 0; border: 0; padding: 0; margin: 0; }
+#wizard h2 { margin: 0 0 12px; font-size: clamp(31px, 4.4vw, 40px); outline: none; }
+#wizard p { color: var(--muted); line-height: 1.6; font-size: 15px; text-wrap: pretty; }
+#list-success .eyebrow { font-size: 12px; color: #36617d; margin-bottom: 12px; }
+#wizard :disabled { opacity: .55; cursor: default; }
+.list-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 26px; margin-top: 28px; }
+.list-grid label > span { color: var(--muted); font-size: 13px; font-weight: 400; }
+.list-grid .list-hint, #description-count { display: block; margin-top: 4px; }
+#description-count { text-align: right; font-variant-numeric: tabular-nums; }
+.list-grid :is(input, select, textarea) { display: block; appearance: auto; margin: 7px 0 0; width: 100%; min-height: 48px; padding: 11px 13px; font: 400 16px/1.5 Inter, Arial, sans-serif; color: var(--ink); background: #fff; border: 1px solid #b8c5cf; border-radius: 11px; }
+.list-grid :is(input, textarea)::placeholder { color: #677582; opacity: 1; }
+.list-grid input[name=rego] { text-transform: uppercase; }
+.list-grid select { cursor: pointer; }
+.list-wide { grid-column: 1 / -1; }
+.list-actions { margin-top: 30px; padding-top: 21px; border-top: 1px solid var(--line); display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.list-actions .pill { margin-left: auto; }
+#list-back { min-width: 48px; }
+#wizard [aria-invalid] { border-color: #aa342a; }
+#wizard .field-error, #wizard #photo-error, #wizard #submit-error { color: #9f281d; font-size: 14px; font-weight: 500; display: block; margin-top: 8px; }
+#wizard :is(.field-error, #photo-error, #submit-error, #submit-progress):empty { display: none; }
+#choose-photos { width: 100%; margin: 24px 0 10px; padding: 30px 14px; display: grid; place-items: center; gap: 7px; border: 1.5px dashed #7daece; border-radius: 20px; background: #f4faff; color: #134f77; }
+#choose-photos span { color: var(--muted); font-size: 13px; }
+#choose-photos:hover:enabled, #choose-photos.over { background: var(--sky); border-color: #287cb4; }
+#wizard #photo-progress, #wizard #submit-progress { font-size: 14px; color: #19567a; margin-top: 16px; }
+.photo-grid { margin: 18px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.photo-grid li { position: relative; }
+.photo-grid img { display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 12px; object-fit: cover; background: #eef2f6; }
+.photo-grid li:first-child::after { content: "Cover"; position: absolute; top: 7px; left: 7px; background: #0a0b0de8; color: white; font-size: 12px; font-weight: 550; padding: 3px 10px; border-radius: 30px; }
+.photo-grid button { width: 100%; min-height: 42px; padding-inline: 4px; font-size: 14px; font-weight: 550; color: #155a84; }
+.photo-grid button + button { border-top: 1px solid var(--line); }
+.photo-grid button:last-child { color: #66342d; }
+.photo-grid button:hover { text-decoration: underline; }
+.review-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
+.review-title h3 { margin: 0; overflow-wrap: anywhere; }
+.review-title button { flex: none; color: #155a84; }
+#review-details { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0 18px; gap: 18px; background: #eff8ff; padding: 24px; border-radius: 18px; }
+#review-details dt { font-size: 13px; color: #375976; }
+#review-details dd { margin: 4px 0 0; font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
+#review-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+#review-photos { margin-top: 8px; }
+.list-authority { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: start; margin-top: 28px; font-size: 15px; font-weight: 400; cursor: pointer; }
+.list-authority input { margin: 1px 0 0; width: 21px; height: 21px; accent-color: #155a84; }
+.list-authority .field-error { grid-column: 2; }
+#list-success { border-top: 1px solid var(--line); padding-top: 30px; }
+#list-success p + p { margin-top: 16px; }
+#reservation-id { display: inline-block; margin-top: 10px; font-size: 14px; color: #154865; background: var(--sky); padding: 10px 14px; border-radius: 12px; overflow-wrap: anywhere; max-width: 100%; }
+@media (max-width: 680px) {
+  .list-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #list-steps { gap: 6px; margin-bottom: 25px; }
+  #list-steps li { gap: 5px; padding-bottom: 10px; font-size: 13px; }
+  #list-steps li::before { width: 22px; height: 22px; font-size: 12px; }
+  #review-details { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; padding: 18px 14px; }
+  .list-actions .pill { font-size: 14px; padding: 14px 20px; }
+  #list-success .list-actions { flex-direction: column-reverse; }
+  #list-success .pill { width: 100%; }
+  .top .plain { font-size: 14px; }
+}

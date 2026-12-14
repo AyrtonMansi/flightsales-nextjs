@@ -1,0 +1,339 @@
+'use strict';
+(() => {
+  const byId = id => document.getElementById(id);
+  const wizard = byId('wizard');
+  const form = byId('list-form');
+  const fields = form.elements;
+  const pages = [...form.querySelectorAll('.list-step')];
+  const next = byId('list-next');
+  const picker = byId('list-files');
+  const choose = byId('choose-photos');
+  const photos = [];
+  const maxYear = new Date().getFullYear() + 1;
+  let step = 0, draftId, session = 0, processing = false, sending = false;
+
+  // Keep the standalone page independent of the marketplace build. Values match src/lib/constants.js.
+  function choices(control, values) {
+    for (const value of values) control.append(new Option(value, value));
+  }
+  choices(byId('list-makes'), ["Airbus", "American Champion", "Aquila", "AutoGyro", "Aviat", "Beechcraft", "Bell", "BRM Aero", "Cessna", "Cirrus", "CubCrafters", "DAHER", "Diamond", "Dynali", "Flight Design", "Grumman", "GippsAero", "Guimbal", "HondaJet", "Icon", "Jabiru", "Lancair", "Lockheed", "Magni", "Maule", "Mooney", "Pipistrel", "Piper", "Pilatus", "Quest", "Robinson", "Rockwell", "Rotorway", "Schweizer", "Sling", "Socata", "Stemme", "Tecnam", "Vans", "Vulcanair", "XtremeAir"]);
+  choices(fields.category, ["Single Engine Piston", "Multi Engine Piston", "Turboprop", "Light Jet", "Midsize Jet", "Heavy Jet", "Helicopter", "Gyrocopter", "Ultralight", "LSA", "Warbird", "Glider", "Amphibious/Seaplane", "Drone & eVTOL"]);
+  choices(fields.condition, ["New", "Pre-Owned", "Project/Restoration"]);
+  choices(fields.state, ["NSW", "VIC", "QLD", "WA", "SA", "TAS", "NT", "ACT"]);
+  fields.year.max = maxYear;
+
+  function fieldError(input, message) {
+    const id = 'error-' + input.name;
+    if (!byId(id)) {
+      const note = document.createElement('span');
+      note.id = id;
+      note.className = 'field-error';
+      input.closest('label').append(note);
+      input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), id].filter(Boolean).join(' '));
+    }
+    byId(id).textContent = message;
+    if (message) input.setAttribute('aria-invalid', 'true');
+    else input.removeAttribute('aria-invalid');
+  }
+
+  function updateCount() {
+    const count = fields.description.value.length.toLocaleString('en-AU');
+    byId('description-count').textContent = '20 characters minimum · ' + count + ' / 4,000';
+  }
+
+  function changed() {
+    draftId = null;
+    fields.authority.checked = false;
+    byId('submit-error').textContent = '';
+  }
+  form.addEventListener('input', ({target}) => {
+    if (target.hasAttribute('aria-invalid')) fieldError(target, '');
+    if (target === fields.description) updateCount();
+    if (pages[0].contains(target)) changed();
+  });
+
+  function readDetails() {
+    const value = key => fields[key].value.trim();
+    const price = value('price').replace(/^\$\s*/, '');
+    const year = value('year');
+    const errors = {};
+    for (const [key, name] of Object.entries({manufacturer:'manufacturer', model:'model', city:'city or town'})) {
+      if (!value(key) || value(key).length > 80) errors[key] = 'Enter the ' + name + ' in 80 characters or fewer.';
+    }
+    if (!value('category')) errors.category = 'Select the aircraft type.';
+    if (!value('condition')) errors.condition = 'Select the aircraft’s condition.';
+    if (!value('state')) errors.state = 'Select the state or territory where the aircraft is based.';
+    if (!/^\d{4}$/.test(year) || +year < 1903 || +year > maxYear) errors.year = 'Enter a year from 1903 to ' + maxYear + '.';
+    if (!/^[a-z0-9-]{0,16}$/i.test(value('rego'))) errors.rego = 'Use up to 16 letters, digits or hyphens.';
+    const amount = Number(price.replaceAll(',', ''));
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(price) || amount < 1 || amount > 2000000000) {
+      errors.price = 'Enter a whole dollar amount from $1 to $2,000,000,000.';
+    }
+    for (const key of ['ttaf','eng_hours']) {
+      const hours = value(key);
+      if (key === 'eng_hours' && !hours && !fields[key].validity.badInput) continue;
+      if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(hours) || +hours > 999999.99) {
+        errors[key] = 'Enter 0 to 999999.99 hours with up to two decimal places.';
+      }
+    }
+    if (value('description').length < 20 || value('description').length > 4000) {
+      errors.description = 'Write a description of 20 to 4,000 characters.';
+    }
+    if (Object.keys(errors).length) {
+      showStep(0);
+      for (const [key, message] of Object.entries(errors)) fieldError(fields[key], message);
+      pages[0].querySelector('[aria-invalid]').focus();
+      return null;
+    }
+    return {
+      manufacturer: value('manufacturer'), model: value('model'), year: Number(year),
+      category: value('category'), condition: value('condition'), price: amount,
+      state: value('state'), city: value('city'), ttaf: Number(value('ttaf')),
+      eng_hours: value('eng_hours') ? Number(value('eng_hours')) : null,
+      rego: value('rego').toUpperCase(), description: value('description'), authority: fields.authority.checked
+    };
+  }
+
+  // Rasterising locally removes metadata, including GPS coordinates, before upload.
+  async function prepare(file) {
+    if (!/^image\/(jpeg|webp|png|heic|heif)$/i.test(file.type)) throw new Error();
+    const image = new Image();
+    image.src = URL.createObjectURL(file);
+    const canvas = document.createElement('canvas');
+    try {
+      await image.decode();
+      const scale = Math.min(1, 2048 / Math.max(image.naturalWidth, image.naturalHeight));
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      for (const quality of [0.89, 0.78, 0.65, 0.5]) {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+        if (blob && blob.size > 0 && blob.size <= 1900000) {
+          const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+          return {blob, hash: new Uint8Array(digest).join('-')};
+        }
+      }
+      throw new Error();
+    } finally {
+      canvas.width = canvas.height = 0;
+      URL.revokeObjectURL(image.src);
+    }
+  }
+
+  function photoControl(text, i, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = text;
+    button.setAttribute('aria-label', text + ' · photo ' + (i + 1));
+    button.onclick = () => {
+      if (processing || sending) return;
+      const [photo] = photos.splice(i, 1);
+      if (action === 'cover') photos.unshift(photo);
+      else URL.revokeObjectURL(photo.url);
+      changed();
+      byId('photo-error').textContent = '';
+      renderPhotos(false);
+      if (choose.disabled) byId('chosen-photos').querySelector('button').focus();
+      else choose.focus();
+    };
+    return button;
+  }
+
+  function renderPhotos(review) {
+    const list = byId(review ? 'review-photos' : 'chosen-photos');
+    list.replaceChildren();
+    photos.forEach((photo, i) => {
+      const tile = document.createElement('li');
+      const image = new Image();
+      image.src = photo.url;
+      image.alt = i === 0 ? 'Listing cover photo' : 'Aircraft photo ' + (i + 1);
+      tile.append(image);
+      if (!review) {
+        if (i) tile.append(photoControl('Make cover', i, 'cover'));
+        tile.append(photoControl('Remove', i, 'remove'));
+      }
+      list.append(tile);
+    });
+    if (review) return;
+    choose.disabled = photos.length === 8;
+    byId('photo-progress').textContent = photos.length
+      ? photos.length + ' of 8 ready. The first photo will be your cover.'
+      : 'Photos stay on this device until you submit.';
+  }
+
+  async function addPhotos(files) {
+    if (!files.length || processing || sending || step !== 1) return;
+    const current = session;
+    processing = true;
+    byId('list-fields').disabled = true;
+    const warnings = new Set();
+    byId('photo-error').textContent = '';
+    for (const [i, file] of files.entries()) {
+      if (photos.length >= 8) {
+        warnings.add('There’s room for eight photos. Remove one to choose another.');
+        break;
+      }
+      byId('photo-progress').textContent = 'Preparing photo ' + (i + 1) + ' of ' + files.length + '…';
+      try {
+        const photo = await prepare(file);
+        if (current !== session) return;
+        if (photos.some(other => photo.hash === other.hash)) {
+          warnings.add('We skipped duplicate photos.');
+          continue;
+        }
+        photo.url = URL.createObjectURL(photo.blob);
+        photos.push(photo);
+        changed();
+      } catch {
+        if (current !== session) return;
+        warnings.add('We couldn’t prepare one or more files. Try a smaller JPEG, PNG or WebP image.');
+      }
+    }
+    processing = false;
+    byId('list-fields').disabled = false;
+    renderPhotos(false);
+    byId('photo-error').textContent = [...warnings].join(' ');
+  }
+  choose.onclick = () => picker.click();
+  picker.onchange = () => {
+    const files = [...picker.files];
+    picker.value = '';
+    addPhotos(files);
+  };
+  choose.ondragover = e => { e.preventDefault(); choose.classList.add('over'); };
+  choose.ondragleave = () => choose.classList.remove('over');
+  choose.ondrop = e => {
+    e.preventDefault();
+    choose.classList.remove('over');
+    addPhotos([...e.dataTransfer.files]);
+  };
+
+  function review(d) {
+    byId('review-name').textContent = [d.year, d.manufacturer, d.model].join(' ');
+    const rows = byId('review-details');
+    rows.replaceChildren();
+    const specs = {
+      'Asking price': '$' + d.price.toLocaleString('en-AU') + ' AUD',
+      'Location': d.city + ', ' + d.state, 'Registration': d.rego || 'Omitted',
+      'Aircraft type': d.category, 'Condition': d.condition, 'Airframe hours': d.ttaf.toLocaleString('en-AU'),
+      'Engine hours': d.eng_hours === null ? 'Omitted' : d.eng_hours.toLocaleString('en-AU')
+    };
+    for (const [title, text] of Object.entries(specs)) {
+      const row = document.createElement('div');
+      const term = document.createElement('dt');
+      const value = document.createElement('dd');
+      term.textContent = title;
+      value.textContent = text;
+      row.append(term, value);
+      rows.append(row);
+    }
+    byId('review-description').textContent = d.description;
+    renderPhotos(true);
+  }
+
+  function showStep(index) {
+    step = index;
+    pages.forEach((page, i) => {
+      page.hidden = i !== step;
+      const marker = byId('list-steps').children[i];
+      if (i === step) marker.setAttribute('aria-current', 'step');
+      else marker.removeAttribute('aria-current');
+    });
+    byId('list-back').hidden = step === 0;
+    next.textContent = ['Continue to photos', 'Review listing', 'Secure free listing'][step];
+    if (!wizard.hidden) {
+      pages[step].querySelector('h2').focus({preventScroll:true});
+      wizard.scrollIntoView({block:'start', behavior:'instant'});
+    }
+  }
+  byId('list-back').onclick = () => showStep(step - 1);
+  form.querySelectorAll('[data-edit]').forEach(button => {
+    button.onclick = () => showStep(Number(button.dataset.edit));
+  });
+
+  function clearDraft() {
+    session++;
+    processing = sending = false;
+    draftId = null;
+    form.reset();
+    updateCount();
+    byId('list-fields').disabled = false;
+    for (const photo of photos.splice(0)) URL.revokeObjectURL(photo.url);
+    renderPhotos(false);
+    for (const input of form.querySelectorAll('[aria-invalid]')) fieldError(input, '');
+    for (const id of ['photo-error','review-name','review-details','review-description','review-photos','submit-progress','submit-error','reservation-id']) {
+      byId(id).replaceChildren();
+    }
+  }
+
+  function restart() {
+    clearDraft();
+    byId('list-success').hidden = true;
+    form.hidden = false;
+    showStep(0);
+  }
+  window.addEventListener('launch:logout', () => { wizard.hidden = true; restart(); });
+  byId('list-another').onclick = restart;
+
+  async function reserve(details) {
+    const current = session;
+    const progress = byId('submit-progress');
+    const error = byId('submit-error');
+    sending = true;
+    byId('list-fields').disabled = true;
+    next.textContent = 'Submitting…';
+    error.textContent = '';
+    progress.textContent = 'Securing your listing…';
+    try {
+      if (!window.launchSeller?.submit || !window.crypto?.randomUUID) {
+        throw new Error('We can’t connect to listing services. Check your connection and try again.');
+      }
+      draftId ??= crypto.randomUUID();
+      const result = await window.launchSeller.submit(
+        {id: draftId, details, photos: photos.map(photo => photo.blob)},
+        message => { if (session === current) progress.textContent = message; }
+      );
+      if (session !== current) return;
+      if (!result?.id || result.status !== 'reserved') throw new Error('We couldn’t confirm your listing. Please retry here.');
+      clearDraft();
+      form.hidden = true;
+      byId('reservation-id').textContent = result.id;
+      byId('list-success').hidden = false;
+      byId('list-success').querySelector('h2').focus();
+      window.dispatchEvent(new Event('launch:reserved'));
+    } catch (cause) {
+      if (session !== current) return;
+      sending = false;
+      progress.textContent = '';
+      error.textContent = (cause?.message || 'We couldn’t confirm your listing.') + ' Your details and photos are still in this tab.';
+      byId('list-fields').disabled = false;
+      next.textContent = 'Retry submission';
+      error.focus();
+    }
+  }
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    if (wizard.hidden || form.hidden || sending || processing) return;
+    const details = readDetails();
+    if (!details) return;
+    if (step === 0) return showStep(1);
+    if (!photos.length) {
+      byId('photo-error').textContent = 'Add at least one photo before reviewing your listing.';
+      choose.focus();
+      return;
+    }
+    if (step === 1) {
+      review(details);
+      return showStep(2);
+    }
+    if (!details.authority) {
+      fieldError(fields.authority, 'Confirm you have permission to list this aircraft and its photos.');
+      fields.authority.focus();
+      return;
+    }
+    reserve(details);
+  });
+})();
