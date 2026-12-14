@@ -5,6 +5,9 @@ import { pages } from './pages';
 
 export function scheduled(run){
   return async function GET(req){
+    // Next can route HEAD probes to a GET handler. Never let a monitoring
+    // request archive inventory, claim work or trigger a delivery.
+    if(req.method==='HEAD') return new Response(null,{status:405,headers:{Allow:'GET'}});
     const secret=process.env.CRON_SECRET;
     if(!secret || req.headers.get('authorization')!=='Bearer '+secret)
       return NextResponse.json({ok:false,error:'unauthorized'},{status:401});

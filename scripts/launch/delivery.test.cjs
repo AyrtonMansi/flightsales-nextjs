@@ -103,6 +103,11 @@ test('all jobs authenticate, reject absent secrets and leave mail disabled by de
     const f = fixture({ jobs: [job()] })
     assert.equal((await f.run(name, 'Bearer wrong')).status, 401)
     assert.equal((await fixture({ env: { CRON_SECRET: '' } }).run(name)).status, 401)
+    const check = await f.route(name).GET(new Request('https://app.invalid', {
+      method:'HEAD', headers:{authorization:'Bearer ' + synthetic.CRON_SECRET},
+    }))
+    assert.equal(check.status,405)
+    assert.equal(f.calls.length,0)
     const { body } = await f.run(name)
     assert.equal(body.disabled || body.mailDisabled, true)
     assert.equal(f.requests.length, 0)
