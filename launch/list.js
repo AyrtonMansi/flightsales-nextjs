@@ -400,6 +400,7 @@
   }
   const hasWork = () => photos.length || controls.some(c => c.value);
   window.addEventListener('launch:edit', ({detail:{row,photos:images}}) => {
+    if (window.launchSeller?.managementOnly && window.launchSeller?.sellerId) wizard.hidden=false;
     if (wizard.hidden || writing || sending || processing) {
       draftNote.textContent = 'Wait for the current task to finish, then open the listing again.';
       return;
@@ -494,6 +495,7 @@
   }
 
   function restart() {
+    if (window.launchSeller?.managementOnly) wizard.hidden=true;
     clearDraft();
     byId('list-success').hidden = true;
     form.hidden = false;

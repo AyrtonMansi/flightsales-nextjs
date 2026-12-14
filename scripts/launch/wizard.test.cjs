@@ -10,7 +10,7 @@ const { chromium } = require('@playwright/test');
 const types = { json:'application/json', html:'text/html', css:'text/css', js:'text/javascript', svg:'image/svg+xml', woff2:'font/woff2' };
 const seller = { id:'synthetic-owner', email:'owner@example.test', needsAbn:false };
 
-function mockService({pageSize=20, interruptUpload=true}={}) {
+function mockService({pageSize=20, interruptUpload=true, mode}={}) {
   const begins = [], uploads = [], receipts = [], errors = [];
   const images = new Map(), changes = [], revisions = [];
   let active = seller, attempts = 0, lookups = 0;
@@ -21,7 +21,7 @@ function mockService({pageSize=20, interruptUpload=true}={}) {
     try {
       const {pathname, searchParams} = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET') {
-        if (pathname === '/api/account') return json(active ? {user:active} : {error:'unauthorized'}, active ? 200 : 401);
+        if (pathname === '/api/account') return json(active ? {user:active,mode} : {error:'unauthorized'}, active ? 200 : 401);
         if (pathname === '/api/reservations') {
           if (searchParams.get('action')==='photo') {
             const key=searchParams.get('id')+'/'+searchParams.get('slot');
@@ -487,6 +487,38 @@ test('registration suggestions use the first character only, can be corrected an
   await page.locator('#manual').click();
   await make.fill('Piper');
   assert.equal(await make.inputValue(),'Piper');
+  assert.equal(api.begins.length,0);
+  assert.deepEqual(api.errors,[]);
+});
+
+test('after opening, manage an existing free listing and keep the new intake form closed', async t=>{
+  const api=mockService({mode:'open'});
+  await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>api.server.close());
+  const origin='http://127.0.0.1:'+api.server.address().port;
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:375,height:820},serviceWorkers:'block'});
+  page.setDefaultTimeout(8000);
+  page.on('pageerror',e=>api.errors.push(e));
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
+  const id=randomUUID();
+  const {buffer:photo}=await syntheticPhoto(page,950,'jpeg');
+  api.images.set(id+'/0',photo);
+  const details={manufacturer:'Cessna',model:'182',year:2017,rego:'VH-TST',category:'Single Engine Piston',
+    condition:'Pre-Owned',price:320000,ttaf:324.5,eng_hours:0,state:'QLD',city:'Brisbane',
+    description:'Only a test of aircraft submission recovery.',photo_hashes:[createHash('sha256').update(photo).digest('hex')]};
+  api.receipts.push({id,details,submitted_at:'2026-12-13T10:10:00Z',photo_count:1,stage:'reserved',review_state:'rejected',review_note:'Check the images.'});
+  await page.goto(origin+'/list.html');
+  await page.getByRole('button',{name:'Edit listing'}).waitFor();
+  assert.equal(await page.locator('#wizard').isVisible(),false);
+  assert.equal(await page.locator('.list-intro a').getAttribute('href'),'/dashboard');
+  await page.getByRole('button',{name:'Edit listing'}).click();
+  await page.locator('#review-name').waitFor();
+  assert.match(await page.locator('#review-name').textContent(),/2017 Cessna 182/);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('#cancel-edit').click();
+  assert.equal(await page.locator('#wizard').isVisible(),false);
   assert.equal(api.begins.length,0);
   assert.deepEqual(api.errors,[]);
 });

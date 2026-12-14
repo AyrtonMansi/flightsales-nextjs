@@ -3,6 +3,7 @@
 const {createHash, randomBytes} = require('node:crypto');
 const SESSION = '__Host-fs-launch', VERIFIER = '__Host-fs-proof';
 const hosts = new Set(['flightsales.com.au', 'www.flightsales.com.au']);
+const sources = new Set(['plane_sales','aus_flying','light_aircraft','aviation_trader','aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct']);
 const digest = value => createHash('sha256').update(value).digest('base64url');
 const env = process.env;
 const failure = (status,code) => { throw Object.assign(new Error('Request failed'), {status,code,expected:true}); };
@@ -49,6 +50,12 @@ async function throttle(key,limit) {
 async function checkReady() {
   // Never invite someone to create an account for an unprovisioned release.
   await backend('/rest/v1/launch_reservations?select=id,review_state,confirmed_at,revision_of&limit=0',{method:'HEAD',service:true});
+}
+async function intakeMode() {
+  const [release]=await backend('/rest/v1/market_release?select=is_open,first_opened_at&limit=1',{service:true});
+  if (typeof release?.is_open!=='boolean') failure(503,'unavailable');
+  if (!release.first_opened_at && !release.is_open) return {};
+  return {mode:release.is_open?'open':'paused'};
 }
 async function account(access) {
   if (!access) failure(401,'unauthorized');
@@ -105,11 +112,11 @@ module.exports=async function handler(req,res) {
     if (!['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','TURNSTILE_SECRET_KEY','NEXT_PUBLIC_TURNSTILE_SITE_KEY','UPSTASH_REDIS_REST_TOKEN','UPSTASH_REDIS_REST_URL'].every(k=>env[k])) failure(503,'unavailable');
     if (req.method==='GET') {
       if (access) {
-        try {return send(200,{user:await account(access)});}
+        try {return send(200,{user:await account(access),...await intakeMode()});}
         catch(e){if(!e.expected || e.status!==401) throw e; res.setHeader('Set-Cookie',cookie(SESSION,'',0));}
       }
       await checkReady();
-      return send(200,{siteKey:env.NEXT_PUBLIC_TURNSTILE_SITE_KEY});
+      return send(200,{siteKey:env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,...await intakeMode()});
     }
     if (body.action==='start') {
       const email=typeof body.email==='string'?body.email.trim().toLowerCase():'';
@@ -122,8 +129,11 @@ module.exports=async function handler(req,res) {
       await throttle('signups',80);
       await checkReady();
       const verifier=randomBytes(48).toString('base64url');
+      const createUser=!(await intakeMode()).mode;
+      const data=createUser ? {account_type:body.type,registration_intent:'seller'} : {};
+      if(createUser && body.sourceConsent===true && sources.has(body.source)) data.launch_source_v1=body.source;
       await backend('/auth/v1/otp?redirect_to='+encodeURIComponent(origin+'/list.html'),{body:{
-        email,data:{account_type:body.type},create_user:true,code_challenge:digest(verifier),code_challenge_method:'s256'
+        email,data,create_user:createUser,code_challenge:digest(verifier),code_challenge_method:'s256'
       }});
       res.setHeader('Set-Cookie',cookie(VERIFIER,verifier,3600));
       return send(200,{sent:true});
@@ -136,12 +146,12 @@ module.exports=async function handler(req,res) {
       const user=await account(session.access_token);
       const seconds=Math.min(3600,Number(session.expires_in)||3600);
       res.setHeader('Set-Cookie',[cookie(VERIFIER,'',0),cookie(SESSION,session.access_token,seconds)]);
-      return send(200,{user});
+      return send(200,{user,...await intakeMode()});
     }
     if (body.action==='abn') {
       const user=await account(access);
       await verifyBusiness(user,body.abn);
-      return send(200,{user:await account(access)});
+      return send(200,{user:await account(access),...await intakeMode()});
     }
     failure(400,'invalid_request');
   }catch(e){

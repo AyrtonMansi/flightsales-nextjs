@@ -29,6 +29,7 @@
     upload_failed:'The upload was interrupted. Retry here to finish the same listing.',
     preview:'This preview cannot reserve a real listing.'
   };
+  let mode;
   let active = null;
   let offline = false;
   async function request(path,body,download=false) {
@@ -99,9 +100,10 @@
       setBusy(false);
     }
   }
-  window.launchSeller={submit, get sellerId(){return active?.id;}, get preparing(){return offline;}, get canLogin(){return offline && !!panel.querySelector('.account-row button, #sign-in');}, signIn(){panel.querySelector('.account-row button')?.click();panel.scrollIntoView({block:'start'});}};
+  window.launchSeller={submit,get managementOnly(){return Boolean(mode);}, get sellerId(){return active?.id;}, get preparing(){return offline;}, get canLogin(){return offline && !!panel.querySelector('.account-row button, #sign-in');}, signIn(){panel.querySelector('.account-row button')?.click();panel.scrollIntoView({block:'start'});}};
   function enableWizard() {
-    wizard.hidden=false;
+    wizard.hidden=!!mode;
+    if (mode) document.querySelector('#list-another').hidden=true;
     window.dispatchEvent(new Event('launch:ready'));
   }
   function alertUser(text) {
@@ -138,7 +140,7 @@
   async function manage(row,operation,cursors,notice) {
     if(busy) return;
     const prompts={
-      confirm:'I confirm this aircraft is still available, the details are accurate and I authorise FlightSales to publish it at launch.',
+      confirm:mode==='open'?'I confirm this aircraft is still available and accurate. Publish this listing now.':'I confirm this aircraft is still available, the details are accurate and I authorise FlightSales to publish it at launch.',
       sold:'Mark this aircraft as sold? It will be removed from the launch queue. This cannot be undone.',
       withdraw:'Withdraw this aircraft from launch? It will no longer be considered for publication. This cannot be undone.'
     };
@@ -184,11 +186,16 @@
       transferred:'Transferred to the marketplace',
       pending:'Free listing secured · Awaiting review',
       rejected:'Changes requested · '+(row.review_note || 'Please check your listing and resubmit.'),
-      approved:recent?'Approved · Availability confirmed '+new Date(confirmedAt).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):
+      approved:mode==='open'?'Approved · Confirm availability to publish your listing.':recent?'Approved · Availability confirmed '+new Date(confirmedAt).toLocaleString('en-AU',{dateStyle:'medium',timeStyle:'short'}):
         'Approved · '+(row.confirmed_at?'Reconfirm':'Confirm')+' availability within 48 hours of launch.',
       withdrawn:'Withdrawn from launch', sold:'Sold'
     }[state] || 'Check with FlightSales for an update.';
     item.append(name,status,code);
+    if (state==='transferred' && mode==='paused' && row.review_state==='approved' && !active.needsAbn) {
+      const notice=document.createElement('p');
+      notice.setAttribute('role','status');
+      item.append(button('Reconfirm availability',()=>manage(row,'confirm',cursors,notice)),notice);
+    }
     if (['pending','rejected','approved'].includes(state)) {
       const actions=document.createElement('div');
       actions.className='receipt-actions';
@@ -226,6 +233,7 @@
       controls.append(button('Refresh listings',()=>refresh([],true)));
       holder.replaceChildren(summary,list.children.length?list:'No listings submitted yet.',controls);
       holder.hidden=false;
+      if(mode) holder.open=true;
       if(focus) summary.focus();
     }catch{
       if (!holder.isConnected || loading!==version) return;
@@ -273,13 +281,28 @@
     }
     enableWizard();
   }
+  const sources = new Set(['plane_sales','aus_flying','light_aircraft','aviation_trader','aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct']);
+  const tag = location.hash.startsWith('#src=') ? location.hash.slice(5) : null;
   function login(siteKey) {
     panel.tabIndex=-1;
     panel.focus();
 
     panel.innerHTML='<form id="sign-in"><h2>Start with your email</h2><p>We’ll send a secure link to sign in or create your seller account. Save your draft first. Open the link in this browser, then resume your draft.</p><label>Email address<input type="email" name="email" required autocomplete="email" maxlength="254" placeholder="you@example.com"></label><label>Selling as<select name="kind"><option value="private">Private owner</option><option value="business">Dealer or broker</option></select></label><div id="human"></div><div role="status"></div><button class="pill" type="submit" disabled>Email me a sign-in link</button><p class="privacy">We use your email to manage your account and listing. Your ad stays private until approved for publication. Signing in does not subscribe you to marketing.</p></form>';
     const form=panel.querySelector('form');
+    if (mode) {
+      form.querySelector('p').textContent='Open your secure link in this browser to manage your launch submissions.';
+      form.elements.kind.closest('label').hidden=true;
+    }
     const button=form.querySelector('button');
+    const consent=document.createElement('input');
+    if(!mode && sources.has(tag)) {
+      const label=document.createElement('label');
+      label.className='source-option';
+      consent.type='checkbox';
+      consent.autocomplete='off';
+      label.append(consent,'If I create an account, save the source of this link ('+tag.replaceAll('_',' ')+') with it to help FlightSales measure sign-ups. Optional.');
+      form.querySelector('#human').before(label);
+    }
     let widget;
     const display=()=>{
       if(!form.isConnected)return;
@@ -301,6 +324,7 @@
     form.onsubmit=action('Sending…',async()=>{
       try {
         await request('account',{action:'start',type:form.elements.kind.value,email:form.elements.email.value,
+          ...(consent.checked && sources.has(tag) ? {source:tag,sourceConsent:true} : {}),
           challenge:window.turnstile.getResponse(widget)});
         window.turnstile.remove(widget);
         panel.innerHTML='<h2>Check your inbox</h2><p>Open the latest link on this device in the same browser. If it’s missing, check your junk folder or request another link in a minute.</p><button class="plain" id="again">Back to sign in</button>';
@@ -317,7 +341,13 @@
     try {
       if(params.has('error')) throw new Error(why.expired);
       const result=await request('account',code?{action:'exchange',code}:undefined);
+      mode=result.mode;
+      if (mode) {
+        document.querySelector('.list-intro').innerHTML='<p class="eyebrow">Launch sellers</p><h1>Manage your <em>aircraft.</em></h1><p>Sign in with the same email to review your existing free submissions.</p>';
+        if(mode==='open') document.querySelector('.list-intro').insertAdjacentHTML('beforeend','<a class="plain" href="/dashboard">Marketplace dashboard</a>');
+      }
       if (result.user) showUser(result.user);
+      else if (result.siteKey && mode) login(result.siteKey);
       else if (result.siteKey) {
         offline=true;
         panel.innerHTML='<div class="account-row"><span>Start now and sign in before submitting.</span><button class="plain" type="button">Sign in</button></div>';

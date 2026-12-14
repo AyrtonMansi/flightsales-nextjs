@@ -57,6 +57,8 @@ function mock(t, config = {}) {
     }
     if (origin !== env.NEXT_PUBLIC_SUPABASE_URL) throw new Error('Unexpected mock target')
     switch (pathname) {
+      case '/rest/v1/market_release':
+        return response(config.missingRelease ? [] : [{is_open:!!config.open,first_opened_at:config.open||config.paused?'2026-12-12':null}])
       case '/rest/v1/launch_reservations':
         return new Response(null, { status: config.readyStatus || 200 })
       case '/auth/v1/otp':
@@ -187,7 +189,7 @@ test('private and business signup send only allowed metadata and bind PKCE proof
     assert.equal(otp.searchParams.get('redirect_to'), 'https://' + host + '/list.html')
     assert.ok(otp.headers.apikey === env.NEXT_PUBLIC_SUPABASE_ANON_KEY)
     assert.equal(body.email, seller.email)
-    assert.deepEqual(body.data, { account_type: type })
+    assert.deepEqual(body.data, { account_type: type, registration_intent:'seller' })
     assert.equal(body.create_user, true)
     assert.equal(body.code_challenge_method, 's256')
     assert.ok(body.code_challenge === createHash('sha256').update(verifier).digest('base64url'))
@@ -202,6 +204,21 @@ test('private and business signup send only allowed metadata and bind PKCE proof
     assert.equal(login.body.user.id, seller.id)
     readCookie(login, proofName, 0)
     assert.ok(readCookie(login, sessionName, 3600) === access)
+  }
+})
+
+test('only an opted-in finite seller link code enters signup metadata', async t => {
+  const calls = mock(t)
+  for (const fields of [
+    {source:'club'}, {source:'club',sourceConsent:'true'}, {source:'unknown',sourceConsent:true},
+    {source:'person@example.invalid',sourceConsent:true}, {source:['club'],sourceConsent:true},
+    {source:'club',sourceConsent:true},
+  ]) {
+    const result = await request({...start,...fields,registration_intent:'buyer',launch_source_v1:'search'})
+    assert.equal(result.status, 200)
+    const expected = {account_type:'private',registration_intent:'seller'}
+    if (fields.source === 'club' && fields.sourceConsent === true) expected.launch_source_v1 = 'club'
+    assert.deepEqual(JSON.parse(calls.at(-1).body).data, expected)
   }
 })
 
@@ -232,9 +249,9 @@ test('profile access rechecks eligibility and returns only the current seller su
   const result = await request(undefined, session)
   assert.equal(result.status, 200)
   assert.deepEqual(result.body.user, { id:seller.id, email:seller.email, business:true, needsAbn:true })
-  assert.ok(calls.at(-2).headers.Authorization === 'Bearer ' + access)
-  assert.equal(calls.at(-1).searchParams.get('id'), 'eq.' + seller.id)
-  assert.ok(calls.at(-1).headers.apikey === env.SUPABASE_SERVICE_ROLE_KEY)
+  assert.ok(calls.findLast(c=>c.pathname==='/auth/v1/user').headers.Authorization === 'Bearer ' + access)
+  assert.equal(calls.findLast(c=>c.pathname==='/rest/v1/profiles').searchParams.get('id'), 'eq.' + seller.id)
+  assert.ok(calls.findLast(c=>c.pathname==='/rest/v1/profiles').headers.apikey === env.SUPABASE_SERVICE_ROLE_KEY)
 })
 
 test('logout clears both HttpOnly cookies even during a remote outage and targets only this session', async t => {
@@ -290,4 +307,28 @@ test('active ABN updates only the eligible business, grants no role or public ba
   assert.deepEqual(Object.keys(fields).sort(), ['abn','abn_business_name','abn_state','abn_status','abn_verified_at','updated_at'])
   assert.equal(fields.abn_status, 'Active')
   assert.ok(Number.isFinite(Date.parse(fields.abn_verified_at)))
+})
+
+
+test('open and paused intake keep existing seller access without enrolment', async t=>{
+  const config = { open:true }
+  const calls = mock(t,config)
+  for (const mode of ['open','paused']) {
+    config.open = mode==='open'
+    config.paused = mode==='paused'
+    assert.equal((await request()).body.mode,mode)
+    assert.equal((await request(null,session)).body.mode,mode)
+    assert.equal((await request({...start,source:'club',sourceConsent:true})).status,200)
+    const otp = JSON.parse(calls.findLast(c=>c.pathname==='/auth/v1/otp').body)
+    assert.equal(otp.create_user,false)
+    assert.deepEqual(otp.data,{})
+    assert.equal((await request(exchange,proof)).body.mode,mode)
+  }
+})
+
+test('an uninitialised release prevents enrolment and does not send email', async t=>{
+  const calls = mock(t,{missingRelease:true})
+  await denied(503,'unavailable')
+  await denied(503,'unavailable',start)
+  assert.equal(calls.some(c=>c.pathname==='/auth/v1/otp'),false)
 })
