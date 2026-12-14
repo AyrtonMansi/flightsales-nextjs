@@ -28,7 +28,15 @@ same list for local use.
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Enquiry, contact, report and partner-lead forms are rejected |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RATELIMIT_PEPPER` | Public write routes return 503 |
 
-### Hosted release and legacy gate
+### Password-protected demonstration
+
+The [private landing build](PRIVATE-PREVIEW.md) is a separate Vercel function
+containing only the coming-soon assets and local draft flow. It always checks
+`SITE_PASSWORD` on the server. A missing password closes the preview. This
+build has no database access, email jobs or production submissions. Do not
+replace it with a normal project deployment while private access is required.
+
+### Integrated release and legacy gate
 
 Follow [the controlled release procedure](RELEASE.md). In production, the
 proxy and database control public access. These historic password settings
@@ -38,7 +46,7 @@ on older deployments until those have been retired.
 | Name | Purpose |
 |---|---|
 | `SITE_PASSWORD_PROTECTED` | Legacy local password wall only |
-| `SITE_PASSWORD` | The password for the wall. Server only |
+| `SITE_PASSWORD` | Private demonstration and legacy wall. Server only |
 
 ### Optional
 
@@ -90,6 +98,17 @@ first. Each is idempotent and safe to re-run.
 | `2026_12_13_04_search.sql` | Engine life, search indexes and per-filter totals |
 | `2026_12_13_05_delivery.sql` | Renewal, expiry queue and onboarding |
 | `2026_12_13_06_seller_totals.sql` | Per-account inventory and message totals |
+| `2026_12_14_launch_reservations.sql` | Private reservations, photos and free listing entitlement |
+| `2026_12_15_launch_control.sql` | Revalidation, approval, opening and closing |
+| `2026_12_16_buyer_alerts.sql` | Separate buyer opt-in and withdrawal |
+| `2026_12_17_enquiry_guard.sql` | Enquiry and referral safeguards |
+| `2026_12_18_measurement.sql` | Restricted aggregate reporting |
+| `2026_12_19_delivery.sql` | Seller email queue and suppression |
+| `2026_12_20_buyer_delivery.sql` | Controlled buyer opening alerts |
+| `2026_12_21_enquiry_receipts.sql` | Idempotent enquiry receipts |
+| `2026_12_22_intake_business.sql` | Separate dealer approval for launch submissions |
+| `2026_12_23_delivery_summary.sql` | Staff-only seller email queue counts |
+| `2026_12_24_dealer_import.sql` | Transactional dealership check during bulk import |
 
 There is no migration ledger in the database. If you are unsure whether a
 file has been applied, re-run it. After the last migration, run the read-only checks
@@ -134,14 +153,15 @@ landing deployment leaves the marketplace closed. See [seller intake](COMING-SOO
 
 ## Scheduled jobs
 
-Check the project schedule against `vercel.json`. The delivery route is
+The private demonstration has no jobs. For the integrated release, check the
+project schedule against `vercel.json`. The delivery route is
 available while closed. Marketplace-only routes return 404 while closed.
 Reachable jobs require `CRON_SECRET` and reject unauthorised requests.
 
 | Job | Daily target UTC | Action |
 |---|---|---|
 | `/api/cron/expire-listings` | 09:00 | Reconcile expired listings and notification attempts |
-| `/api/cron/launch-delivery` | 09:15 | Monitor the bounded queue and retry within the documented window |
+| `/api/cron/launch-delivery` | 09:15 | Attempt up to 32 seller notices. Daily scheduling alone cannot clear a launch wave inside the retry window |
 
 Saved-search and onboarding handlers have no active schedule. Direct and
 scheduled mail require separate approval, sender verification, explicit flags

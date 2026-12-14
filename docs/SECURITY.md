@@ -6,6 +6,16 @@ only as described here once the migrations in `supabase/migrations/` have
 been applied to it — see [Owner actions](#owner-actions) for the two things
 that cannot be done from the repository.
 
+## Private demonstration
+
+The [isolated preview](PRIVATE-PREVIEW.md) packages the landing assets inside
+one password-checking server function. It does not include the integrated
+application. `SITE_PASSWORD` appeared in repository history. Treat the
+preview as suitable only for sample data, keep real submissions disconnected
+and get owner approval before any credential changes. Each preview host
+uses its own short-lived, secure, HTTP-only cookie. Locking clears the cookie
+on that host. Device drafts remain until removed in the browser.
+
 ## Trust boundaries
 
 | Caller | How it reaches data | What limits it |
