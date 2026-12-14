@@ -3,11 +3,11 @@ import { sendEmail } from '../../../lib/email';
 import { verifyTurnstileToken } from '../../../lib/turnstile';
 import { rateLimit, callerIp } from '../../../lib/ratelimit';
 import { adminClient } from '../../../lib/requireAdmin';
-import { activeSeller, buyerIdentity, isAddress, publicListing } from './target';
+import { activeSeller, buyerIdentity, isAddress, isUuid, publicListing } from './target';
 
 export const runtime = 'nodejs';
 
-const fields = new Set(['aircraftId', 'name', 'email', 'phone', 'message', 'turnstileToken']);
+const fields = new Set(['requestId', 'aircraftId', 'name', 'email', 'phone', 'message', 'turnstileToken']);
 const fail = (status, error) => NextResponse.json({ ok: false, error }, { status });
 const unavailable = status => fail(status, status === 503 ? 'no_db' : status === 410 ? 'listing_not_available' : 'listing_not_found');
 
@@ -30,6 +30,9 @@ export async function POST(req) {
   const phone = body.phone?.trim() || null;
   const message = body.message?.trim();
   if (!body.aircraftId || !name || !email || !message) return fail(400, 'missing_fields');
+  if (!isUuid(body.requestId) || body.requestId[14] !== '4' || !/[89ab]/i.test(body.requestId[19])) {
+    return fail(400, 'invalid_fields');
+  }
   if (!isAddress(email)) return fail(400, 'invalid_email');
   if (message.length > 4000 || name.length > 120 || email.length > 254 || phone?.length > 60) {
     return fail(400, 'too_long');
@@ -48,11 +51,16 @@ export async function POST(req) {
   const seller = await activeSeller(supabase, listing.user_id);
   if (seller.status !== 200) return unavailable(seller.status);
 
-  const { data: enquiry, error } = await supabase.from('enquiries')
-    .insert({ aircraft_id: listing.id, type: 'enquiry', name, email, phone, message, status: 'new' })
-    .select('id').single();
+  // PostgreSQL commits the receipt, seller inbox row and notification together.
+  // Every retry still passes the same bot, identity and availability checks.
+  const { data: enquiry, error } = await supabase.rpc('fs_submit_enquiry', {
+    request_id: body.requestId, aircraft: listing.id, seller: listing.user_id,
+    buyer: buyer.id, sender_name: name, sender_email: email, sender_phone: phone, body_text: message,
+  });
   if (error?.message === 'submission_denied') return unavailable(404);
-  if (error || !enquiry?.id) return fail(500, 'db_insert_failed');
+  if (error?.message === 'receipt_conflict') return fail(409, 'receipt_conflict');
+  if (error || !isUuid(enquiry?.id) || typeof enquiry.created !== 'boolean') return fail(500, 'db_insert_failed');
+  if (!enquiry.created) return NextResponse.json({ ok: true, id: enquiry.id });
 
   // The inbox entry is the receipt. Only a verified buyer gets a copy by
   // email. A guest can receive a direct seller reply at their supplied address.
@@ -60,10 +68,6 @@ export async function POST(req) {
     const aircraftTitle = listing.title || 'your listing';
     const vars = { buyerName: name, aircraftTitle, aircraftId: listing.id };
     await Promise.allSettled([
-      supabase.from('notifications').insert({
-        user_id: listing.user_id, type: 'enquiry.received', title: 'New enquiry on ' + aircraftTitle,
-        body: 'Open your dashboard to reply.', link: '/dashboard',
-      }),
       sendEmail({
         to: seller.email, template: 'enquiry.seller', replyTo: email, deliveryKey: 'enquiry-seller-' + enquiry.id,
         vars: { ...vars, buyerEmail: email, buyerVerified: !!buyer.id, buyerPhone: phone, message },

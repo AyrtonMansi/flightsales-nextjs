@@ -16,6 +16,9 @@ const EnquiryModal = ({ listing, onClose, user }) => {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  // Reuse one random ID through network retries and fresh Turnstile checks.
+  // Never put the draft or its receipt in browser storage or the URL.
+  const requestId = useRef(null);
   const [turnstileToken, setTurnstileToken] = useState(null);
   const [formData, setFormData] = useState({
     name: user?.full_name || '',
@@ -23,6 +26,11 @@ const EnquiryModal = ({ listing, onClose, user }) => {
     phone: user?.phone || '',
     message: `Hi, I'm interested in the ${listing.title}${listing.rego ? ` (${listing.rego})` : ''}. Is it available for an inspection?`,
   });
+
+  function changeField(field, value) {
+    if (value.trim() !== formData[field].trim()) requestId.current = null;
+    setFormData({ ...formData, [field]: value });
+  }
 
   if (sent) return (
     <div className="fs-modal-overlay" onClick={onClose}>
@@ -63,7 +71,8 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                   className="fs-form-input"
                   placeholder="John Smith"
                   value={formData.name}
-                  onChange={e => setFormData({...formData, name: e.target.value})}
+                  readOnly={sending}
+                  onChange={e => changeField('name', e.target.value)}
                 />
               </div>
               <div className="fs-grid-2">
@@ -73,9 +82,9 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     className="fs-form-input"
                     type="email"
                     placeholder="john@email.com"
-                    readOnly={!!user?.email}
+                    readOnly={sending || !!user?.email}
                     value={user?.email || formData.email}
-                    onChange={e => setFormData({...formData, email: e.target.value})}
+                    onChange={e => changeField('email', e.target.value)}
                   />
                 </div>
                 <div className="fs-form-group">
@@ -85,7 +94,8 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     type="tel"
                     placeholder="04XX XXX XXX"
                     value={formData.phone}
-                    onChange={e => setFormData({...formData, phone: e.target.value})}
+                    readOnly={sending}
+                    onChange={e => changeField('phone', e.target.value)}
                   />
                 </div>
               </div>
@@ -95,7 +105,8 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                   className="fs-form-textarea"
                   placeholder="I'm interested in this aircraft. Is it available for viewing?"
                   value={formData.message}
-                  onChange={e => setFormData({...formData, message: e.target.value})}
+                  readOnly={sending}
+                  onChange={e => changeField('message', e.target.value)}
                   rows={4}
                 />
               </div>
@@ -120,15 +131,12 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                   setSending(true);
                   setSendError(null);
                   try {
-                    // POST to the server route — it persists the enquiry,
-                    // emails the seller and the buyer, and creates the
-                    // seller's in-app notification. Replaces the old
-                    // direct-to-Supabase write that left the seller in
-                    // the dark.
+                    requestId.current ??= crypto.randomUUID();
                     const res = await authedFetch('/api/enquiries', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
+                        requestId: requestId.current,
                         aircraftId: listing.id,
                         name: formData.name,
                         email: user?.email || formData.email,
@@ -138,13 +146,16 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                       }),
                     });
                     const json = await res.json();
-                    if (!res.ok || !json.ok) throw new Error(json.error || 'Failed to send enquiry.');
+                    if (!res.ok || json?.ok !== true || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(json?.id)) {
+                      throw new Error(json?.error || 'Failed to send enquiry.');
+                    }
                     setSent(true);
                     requestAnimationFrame(() => dialogRef.current?.querySelector('[data-autofocus]')?.focus());
                     track('enquiry_submit', { source: 'listing' });
                   } catch (err) {
                     track('enquiry_failed', { source: 'listing' });
-                    setSendError(err.message === 'own_listing' ? 'You cannot send an enquiry to yourself.'
+                    setSendError(err.message === 'receipt_conflict' ? 'We could not confirm this enquiry. Check your account and contact FlightSales before resending.'
+                      : err.message === 'own_listing' ? 'You cannot send an enquiry to yourself.'
                       : err.message === 'buyer_unavailable' ? 'Check your account email and sign in again.'
                       : formError(err.message));
                     setTurnstileToken(null);

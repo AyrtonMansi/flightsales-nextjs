@@ -37,7 +37,7 @@ const listing = { id: id(3), user_id: seller.id, status: 'active', expires_at: '
   title: 'Synthetic aircraft', price: 100000, category: 'Test', state: 'QLD' }
 const partner = { id: id(4), authorisation_id: id(5), name: 'Synthetic provider', type: 'other' }
 const contact = { name: 'Buyer', email: buyer.email, message: 'Test message' }
-const enquiry = { ...contact, aircraftId: listing.id }
+const enquiry = { ...contact, aircraftId: listing.id, requestId: id(7) }
 const report = { aircraftId: listing.id, reason: 'other', details: 'Private report' }
 const referral = { affiliateId: partner.id, authorisationId: partner.authorisation_id,
   consent: true, consentVersion: 'referral-v1', listingId: listing.id, userName: contact.name, userEmail: contact.email }
@@ -49,6 +49,12 @@ async function post(route, body, config = {}) {
     EMAIL_REPLY_TO: 'desk@example.test', EMAIL_BCC_ADMIN: 'never@example.test', ...config.env }
   const headers = new Headers(config.signed ? { authorization: 'Bearer synthetic' } : {})
   const db = {
+    async rpc(name, args) {
+      assert.equal(name, 'fs_submit_enquiry')
+      writes.push({ table: name, row: args })
+      if (config.denied) return { error: { message: 'submission_denied' } }
+      return config.receipt || { data: { id: id(6), created: true } }
+    },
     auth: { admin: { getUserById: async userId => {
       assert.equal(userId, seller.id)
       return { data: { user: { ...seller, ...config.seller } } }
@@ -189,12 +195,47 @@ test('only the confirmed seller and a verified buyer receive enquiry notificatio
   for (const signed of [true, false]) {
     const result = await post('enquiries', enquiry, { signed })
     assert.equal(result.status, 200)
-    assert.equal(result.writes[0].row.aircraft_id, listing.id)
-    assert.equal(result.writes[1].row.user_id, seller.id)
+    assert.equal(result.writes.length, 1)
+    const { row } = result.writes[0]
+    assert.equal(row.aircraft, listing.id)
+    assert.equal(row.request_id, enquiry.requestId)
+    assert.equal(row.seller, seller.id)
+    assert.equal(row.buyer, signed ? buyer.id : null)
     assert.equal(result.emails[0].replyTo, buyer.email)
     assert.equal(result.emails[0].vars.buyerVerified, signed)
     assert.deepEqual(result.emails.map(e => e.to), signed ? [seller.email, buyer.email] : [seller.email])
     assert.equal(JSON.stringify(result.json).includes(seller.email), false)
+  }
+})
+
+test('enquiry replay returns the same minimal receipt without re-sending mail', async () => {
+  const receipt = { data: { id: id(6), created: false } }
+  for (const signed of [true, false]) {
+    const retry = await post('enquiries', enquiry, { signed, receipt })
+    assert.equal(retry.status, 200)
+    assert.deepEqual(retry.json, { ok: true, id: id(6) })
+    assert.equal(retry.writes.length, 1)
+    assert.equal(retry.emails.length, 0)
+    blocked(await post('enquiries', enquiry, { signed, receipt, bot: true }), 400)
+    blocked(await post('enquiries', enquiry, { signed, receipt, hidden: true }), 404)
+  }
+})
+
+test('enquiry malformed IDs, conflicting retries and unconfirmed writes never report success', async () => {
+  for (const requestId of [undefined, '', 'invalid', id(7).replace('-4111-', '-1111-')]) {
+    blocked(await post('enquiries', { ...enquiry, requestId }), 400)
+  }
+  for (const [receipt, expected] of [
+    [{ error: { message: 'receipt_conflict' } }, 409],
+    [{ data: { id: id(6) } }, 500],
+    [{ data: { id: 'bad', created: true } }, 500],
+    [{ error: { message: 'offline' } }, 500],
+  ]) {
+    const result = await post('enquiries', enquiry, { receipt })
+    assert.equal(result.status, expected)
+    assert.equal(result.json.ok, false)
+    assert.equal(result.emails.length, 0)
+    assert.deepEqual(Object.keys(result.json).sort(), ['error', 'ok'])
   }
 })
 

@@ -59,8 +59,14 @@ for(const signed of [true,false])test('report includes aircraft ID, signed in = 
   expect(submitted).toBe(id);
 });
 test('enquiry retains contact information through a service failure and retry',async ({page})=>{
-  let n=0;
-  await page.route('**/api/enquiries',r=>++n===1?r.fulfill({status:503,json:{ok:false,error:'no_db'}}):r.fulfill({json:{ok:true,id:'test'}}));
+  const attempts=[];
+  await page.route('**/api/enquiries',r=>{
+    attempts.push(r.request().postDataJSON().requestId);
+    if(attempts.length===1) return r.fulfill({status:503,json:{ok:false,error:'no_db'}});
+    if(attempts.length===2) return r.abort('connectionreset');
+    if(attempts.length===3) return r.fulfill({json:{ok:true}}); // no receipt
+    return r.fulfill({json:{ok:true,id}});
+  });
   await page.goto('/listings/'+id);
   await page.getByRole('button',{name:'Contact seller',exact:true}).click();
   await page.getByLabel('Full Name *').fill('Test Buyer');
@@ -69,6 +75,16 @@ test('enquiry retains contact information through a service failure and retry',a
   await send.click();
   await expect(page.getByRole('dialog').getByRole('alert')).toContainText('try again');
   await expect(page.getByLabel('Email *',{exact:true})).toHaveValue('buyer@example.test');
+  const alert=page.getByRole('dialog').getByRole('alert');
+  await send.click();
+  await expect(alert).toBeVisible();
+  await send.click();
+  await expect(alert).toBeVisible();
+  expect(attempts).toHaveLength(3);
+  expect(attempts[0]).toMatch(/^[a-f0-9-]{36}$/i);
+  expect(new Set(attempts).size).toBe(1);
+  await page.locator('#enquiry-message').fill('A different enquiry');
   await send.click();
   await expect(page.getByText('Enquiry Sent',{exact:true})).toBeVisible();
+  expect(attempts[3]).not.toBe(attempts[0]);
 });
