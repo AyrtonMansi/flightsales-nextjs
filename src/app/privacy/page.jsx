@@ -8,16 +8,16 @@ export default function PrivacyPage() {
   return (
     <article className="fs-legal-document"><div className="fs-container" style={{ maxWidth: 800, margin: '48px auto', padding: '0 24px' }}>
       <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '24px' }}>Privacy Policy</h1>
-      <p style={{ color: 'var(--fs-gray-500)', marginBottom: '32px' }}>Last updated: August 2026</p>
+      <p style={{ color: 'var(--fs-gray-500)', marginBottom: '32px' }}>Draft updated 14 December 2026</p>
 
       <div style={{ lineHeight: 1.7, color: 'var(--fs-gray-700)' }}>
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>1. Introduction</h2>
         <p style={{ marginBottom: '16px' }}>
-          FlightSales Pty Ltd ("we", "us", "our") handles personal information in accordance with applicable Australian privacy law, including the Privacy Act 1988 (Cth) and Australian Privacy Principles where they apply.
+          This notice explains how FlightSales uses personal information when you register, list an aircraft, contact a seller or ask for help.
         </p>
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>2. Information we collect</h2>
-        <p style={{ marginBottom: '16px' }}>Depending on how you use FlightSales, information we handle may include:</p>
+        <p style={{ marginBottom: '16px' }}>Depending on how you use FlightSales, we may handle the following information.</p>
         <ul style={{ marginLeft: '24px', marginBottom: '16px' }}>
           <li>Name and contact details such as email and phone number</li>
           <li>Account and authentication information</li>
@@ -25,14 +25,14 @@ export default function PrivacyPage() {
           <li>Enquiries and communications submitted through the marketplace</li>
           <li>Usage, security and analytics information generated when you use the service</li>
           <li>
-            For business accounts: Australian Business Number (ABN) and public business details returned by the Australian Business Register lookup used by the service, such as entity name, ABN status, GST status, state and postcode.
+            For business accounts, your Australian Business Number (ABN) and public business details returned by the Australian Business Register lookup used by the service, such as entity name, ABN status, GST status, state and postcode.
           </li>
           <li>
             Approximate country derived at request time from hosting-platform geolocation data to improve location ordering. The application does not intentionally persist this value as a user-profile field.
           </li>
         </ul>
         <p style={{ marginBottom: '16px' }}>
-          If paid products are enabled in the future, this policy should be updated before launch to identify the payment processor and the payment information that processor handles.
+          We do not ask for a card to list an aircraft during free launch access. Please keep private records and payment details out of listings and messages.
         </p>
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>3. How we collect information</h2>
@@ -43,7 +43,7 @@ export default function PrivacyPage() {
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>4. Why we use information</h2>
         <ul style={{ marginLeft: '24px', marginBottom: '16px' }}>
           <li>Operate, secure and support the marketplace</li>
-          <li>Publish and manage aircraft listings</li>
+          <li>Manage aircraft listings and publish approved, current listings when the marketplace opens</li>
           <li>Facilitate enquiries between prospective buyers and sellers</li>
           <li>Perform business-account verification where that feature is used</li>
           <li>Prevent abuse, investigate reports and administer accounts</li>
@@ -53,10 +53,16 @@ export default function PrivacyPage() {
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>5. Disclosure</h2>
         <p style={{ marginBottom: '16px' }}>
-          We may disclose information to the seller or dealer you contact, technology providers used to operate FlightSales, professional advisers, and regulators or law-enforcement bodies where disclosure is authorised or required by law. An aircraft enquiry necessarily shares the details you submit with the relevant seller or dealer.
+          We may disclose information to the seller or dealer you contact, technology providers used to operate FlightSales, professional advisers, and regulators or law-enforcement bodies where disclosure is authorised or required by law. When you send a seller enquiry, the seller or relevant dealer can see your name, email address, message and any phone number you provide. Replying directly can reveal your email address to the other party.
         </p>
         <p style={{ marginBottom: '16px' }}>
-          Some technology providers may process information outside Australia. Before public launch, FlightSales should maintain an up-to-date provider register and this policy should identify material overseas processing locations where required by the Australian Privacy Principles.
+          General contact requests, dealer introduction requests and reports go to FlightSales. A separate request is needed to share your details with a named service provider. We record your permission and the time of that request. Contacting us or a seller does not sign you up for marketing.
+        </p>
+        <p style={{ marginBottom: '16px' }}>
+          Approved public listings may show aircraft images, registration, location, asking price, description and published dealer information. Other people may save copies and search engines may index public pages. Removing a listing may leave copies elsewhere.
+        </p>
+        <p style={{ marginBottom: '16px' }}>
+          Technology providers may process information outside Australia. You can <a href="/contact">ask us about the providers used for your information</a>.
         </p>
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>6. Security and retention</h2>
@@ -66,7 +72,7 @@ export default function PrivacyPage() {
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>7. Access and correction</h2>
         <p style={{ marginBottom: '16px' }}>
-          You may request access to or correction of personal information we hold about you by contacting privacy@flightsales.com.au. We may need to verify your identity before acting on a request.
+          To ask for access, a correction or removal, select Privacy Request on the <a href="/contact">contact form</a>. We may need to verify your identity before acting on a request.
         </p>
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>8. Cookies, local storage and analytics</h2>
@@ -76,18 +82,12 @@ export default function PrivacyPage() {
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>9. Complaints</h2>
         <p style={{ marginBottom: '16px' }}>
-          Privacy complaints can be sent to privacy@flightsales.com.au. If an applicable privacy complaint is not resolved to your satisfaction, you may be entitled to contact the Office of the Australian Information Commissioner.
+          Select Complaint on the <a href="/contact">contact form</a> and describe what happened and the outcome you want. If an applicable privacy complaint is not resolved to your satisfaction, you may be entitled to contact the Office of the Australian Information Commissioner.
         </p>
 
         <h2 style={{ fontSize: '20px', fontWeight: 700, marginTop: '32px', marginBottom: '16px' }}>10. Contact</h2>
         <p>
-          Privacy Officer<br />
-          FlightSales Pty Ltd<br />
-          Email: privacy@flightsales.com.au
-        </p>
-
-        <p style={{ marginTop: 32, paddingTop: 20, borderTop: '1px solid var(--fs-line)', fontSize: 12, color: 'var(--fs-gray-500)' }}>
-          This policy must be reviewed by Australian legal counsel against FlightSales' final production data flows, suppliers and commercial features before unrestricted public launch.
+          <a href="/contact">Contact FlightSales</a> about this policy. Please leave out passwords, sign-in codes and identification documents.
         </p>
       </div>
     </div></article>

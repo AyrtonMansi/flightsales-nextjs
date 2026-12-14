@@ -97,6 +97,8 @@ SELECT t.expect_count('signup metadata cannot grant a role', 0, $$SELECT 1 FROM 
 SELECT t.expect_count('business signup is flagged pending_dealer', 1,
   $$SELECT 1 FROM public.profiles WHERE id = t.id('biz') AND account_type = 'business' AND pending_dealer$$);
 
+UPDATE auth.users SET email_confirmed_at=now() WHERE id=t.id('alice');
+
 -- The SQL editor (a direct postgres session) is how the first admin is made.
 SELECT t.expect('SQL editor can promote an admin', 'ok',
   $$UPDATE public.profiles SET role = 'admin' WHERE id = t.id('admin')$$);
@@ -301,6 +303,7 @@ SELECT t.as('bob');
 SELECT t.expect('signed-in users cannot either', 'error',
   $$INSERT INTO public.enquiries (aircraft_id, name, email, message) VALUES ('c0000000-0000-0000-0000-000000000001', 'x', 'x@example.test', 'spam')$$);
 SELECT t.as('service');
+UPDATE public.aircraft SET status='active',expires_at=now()+interval '2 days' WHERE id='c0000000-0000-0000-0000-000000000001';
 SELECT t.expect('the API (service role) records an enquiry', 'ok',
   $$INSERT INTO public.enquiries (id, aircraft_id, name, email, message)
     VALUES ('e0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000001', 'Bob', 'bob@example.test', 'Is it still available?')$$);
@@ -380,6 +383,7 @@ SELECT t.expect('stage expiry','ok',$$UPDATE aircraft SET expires_at=now()-inter
 SELECT t.expect_count('archive once',1,$$SELECT WHERE fs_expire_batch(now())=1$$);
 SELECT t.expect_count('expiry retry idempotent',1,$$SELECT WHERE fs_expire_batch(now())=0$$);
 SELECT t.expect_count('pending expiry delivery persists',1,'SELECT FROM expiry_notices');
+UPDATE public.aircraft SET status='sold' WHERE id='c0000000-0000-0000-0000-000000000001';
 SELECT t.expect('accept listing report','ok',$$INSERT INTO listing_reports(aircraft_id,reason) VALUES ('c0000000-0000-0000-0000-000000000001','Synthetic report')$$);
 SELECT t.expect('resolve report','ok',$$SELECT fs_review_report(t.id('admin'),(SELECT id FROM listing_reports WHERE reason='Synthetic report'),'dismissed')$$);
 SELECT t.expect_count('report audit persisted',1,$$SELECT FROM admin_audit WHERE action='report.dismissed'$$);
@@ -413,6 +417,7 @@ SELECT t.expect_count('profile email follows the auth record', 1,
 
 UPDATE public.market_release SET is_open=false,first_opened_at=NULL;
 \ir launch_reservations.test.sql
+\ir buyer_alerts.test.sql
 \ir launch_control.test.sql
 
 -- ------------------------------------------------------------ structure

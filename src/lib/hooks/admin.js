@@ -47,7 +47,9 @@ function useOpsPage(kind,status='all',type='all') {
       if (inbox) query=query.eq('is_enquiry',kind==='enquiries');
       if (status!=='all') query=query.eq('status',status);
       if (type!=='all') query=query.eq('type',type);
-      if (search.trim()) query=query.ilike('search_text','%'+search.trim().slice(0,100)+'%');
+      if (kind === 'leads' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(search.trim())) {
+        query = query.eq('id', search.trim());
+      } else if (search.trim()) query=query.ilike('search_text','%'+search.trim().slice(0,100)+'%');
       const {data,count,error}=await query.order(fields[sort?.field]||sort?.field||column,{ascending:sort?.direction==='asc'})
         .order('id').range((page-1)*size,page*size-1);
       if(!current) return;

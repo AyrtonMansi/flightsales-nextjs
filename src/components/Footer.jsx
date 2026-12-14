@@ -54,7 +54,7 @@ export default function Footer() {
         </nav>
         <div className="fs-footer-bottom">
           <span>
-            &copy; {new Date().getFullYear()} FlightSales Pty Ltd. All rights reserved.
+            &copy; {new Date().getFullYear()} FlightSales. All rights reserved.
             {process.env.NEXT_PUBLIC_FS_ABN ? <> · ABN {process.env.NEXT_PUBLIC_FS_ABN}</> : null}
           </span>
           <a href="#main-content" className="fs-footer-top">Back to top ↑</a>

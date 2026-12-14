@@ -36,7 +36,9 @@ export default function ReportsTab({onChange}) {
     <thead><tr><th>Aircraft</th><th>Reported</th><th>Reason</th><th>Review</th></tr></thead>
     <tbody>{state.data.map(r=><tr key={r.id}>
       <td><a href={'/listings/'+r.aircraft_id} target="_blank" rel="noreferrer">{r.aircraft?.title||'View aircraft'}</a></td>
-      <td>{new Date(r.created_at).toLocaleDateString('en-AU')}</td>
+      <td>{new Date(r.created_at).toLocaleString('en-AU')}
+        <p className="fs-admin-cell-muted" style={{ overflowWrap: 'anywhere' }}>Report reference {r.id}</p>
+      </td>
       <td style={{whiteSpace:'normal',overflowWrap:'anywhere'}}>{r.reason}<br/>{r.details}</td>
       <td><button disabled={busy} onClick={()=>resolve(r.id,'actioned')}>Mark actioned</button>
       <button disabled={busy} onClick={()=>resolve(r.id,'dismissed')}>Dismiss</button></td>

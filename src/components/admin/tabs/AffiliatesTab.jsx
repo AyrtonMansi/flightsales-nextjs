@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import { Fragment, useMemo, useState } from 'react';
 import { useAffiliates, useAffiliateLeads } from '../../../lib/hooks';
 import { Icons } from '../../Icons';
@@ -43,6 +44,7 @@ export default function AffiliatesTab() {
 
   return (
     <div>
+      <p>Publication and referrals require separate owner approval. Editing a partner revokes that approval.</p>
       <div className="fs-admin-subtabs" role="tablist">
         <button
           role="tab"
@@ -98,7 +100,7 @@ function PartnersList() {
     const next = partner.status === 'active' ? 'paused' : 'active';
     try {
       await update(partner.id, { status: next });
-      showToast(next === 'active' ? `${partner.name} resumed` : `${partner.name} paused`);
+      showToast(next === 'active' ? `${partner.name} marked active. Separate approval required.` : `${partner.name} paused`);
     } catch (err) {
       showToast(err?.message ? `Failed: ${err.message}` : 'Failed');
     }
@@ -155,7 +157,7 @@ function PartnersList() {
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       {a.logo_url ? (
-                        <img
+                        <Image unoptimized referrerPolicy="no-referrer" width={28} height={28}
                           src={a.logo_url}
                           alt=""
                           style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'contain', background: '#fff', border: '1px solid var(--fs-line)', flexShrink: 0 }}
@@ -235,7 +237,7 @@ function PartnersList() {
         open={!!confirmDelete}
         onClose={() => setConfirmDelete(null)}
         title="Delete partner?"
-        message={confirmDelete ? `This will permanently remove ${confirmDelete.name} and unlink every lead history row pointing at it. Existing lead rows stay (FK is SET NULL).` : ''}
+        message={confirmDelete ? `Deleting ${confirmDelete.name} can permanently remove historical leads. Pause the partner to preserve records. Partners with approval records cannot be deleted.` : ''}
         confirmLabel="Delete partner"
         destructive
         onConfirm={async () => {
@@ -344,7 +346,7 @@ function PartnerEditor({ partner, onClose, onSave, onDelete }) {
               <Field label="Status">
                 <select className="fs-form-select" value={f.status} onChange={(e) => set('status', e.target.value)}>
                   <option value="pending">Pending — not yet live</option>
-                  <option value="active">Active — CTAs visible to users</option>
+                  <option value="active">Active — separate approval required</option>
                   <option value="paused">Paused — temporarily hidden</option>
                   <option value="terminated">Terminated — archived</option>
                 </select>
@@ -362,7 +364,7 @@ function PartnerEditor({ partner, onClose, onSave, onDelete }) {
               </Field>
             </Row>
             <Field label="Description (shown on partner card)">
-              <textarea className="fs-form-input" rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Specialist aircraft finance — pre-approval in 24h." />
+              <textarea className="fs-form-input" rows={2} value={f.description} onChange={(e) => set('description', e.target.value)} placeholder="Describe the service and eligibility requirements." />
             </Field>
             <Field label="Call to action text">
               <input className="fs-form-input" value={f.cta_text} onChange={(e) => set('cta_text', e.target.value)} placeholder="Get a finance quote" />
@@ -558,7 +560,7 @@ function LeadsPipeline() {
                           {LEAD_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
                         </select>
                       </td>
-                      <td><StatusBadge status={lead.delivery_status} /></td>
+                      <td>{lead.delivery_status === 'delivered' ? 'Accepted for delivery' : <StatusBadge status={lead.delivery_status} />}</td>
                       <td className="fs-admin-cell-muted" style={{ textAlign: 'right' }}>
                         {new Date(lead.created_at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: '2-digit' })}
                       </td>

@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import { useState } from 'react';
 import { useActiveAffiliates } from '../../lib/hooks';
 import AffiliateLeadModal from './AffiliateLeadModal';
@@ -35,20 +36,16 @@ function AffiliateCardForType({ type, filters, listing, user }) {
 
 export function AffiliateCard({ partner, listing, user }) {
   const [open, setOpen] = useState(false);
-  if (!partner) return null;
+  if (!partner?.authorisation_id || !partner.disclosure || (listing && listing.status !== 'active')) return null;
 
   return (
     <>
       <div className="fs-affiliate-card">
         {partner.logo_url ? (
-          /* Partner logos are admin-supplied URLs from arbitrary
-             domains — kept as <img> rather than next/image so we
-             don't need a wildcard remotePatterns. loading=lazy +
-             decoding=async cover the perf bit. */
-          <img
+          <Image unoptimized referrerPolicy="no-referrer" width={44} height={44}
             className="fs-affiliate-card-logo"
             src={partner.logo_url}
-            alt={partner.name}
+            alt=""
             loading="lazy"
             decoding="async"
           />
@@ -60,21 +57,25 @@ export function AffiliateCard({ partner, listing, user }) {
         <div className="fs-affiliate-card-body">
           <p className="fs-affiliate-card-eyebrow">{prettyType(partner.type)} · Partner</p>
           <h4 className="fs-affiliate-card-name">{partner.name}</h4>
+          <p className="fs-affiliate-card-desc">{partner.disclosure}</p>
           {partner.description && (
             <p className="fs-affiliate-card-desc">{partner.description}</p>
           )}
         </div>
-        <button
+        {user?.email_confirmed_at ? <button
           type="button"
           className="fs-affiliate-card-cta"
           onClick={() => setOpen(true)}
         >
           {partner.cta_text || 'Get a quote'} →
-        </button>
+        </button> : <a href={user ? '/dashboard' : '/login'} className="fs-affiliate-card-cta">
+          {user ? 'Verify email' : 'Sign in to enquire'} →
+        </a>}
       </div>
 
-      {open && (
+      {open && user?.email_confirmed_at && (
         <AffiliateLeadModal
+          key={partner.authorisation_id + (listing?.id || '') + user.id}
           partner={partner}
           listing={listing}
           user={user}

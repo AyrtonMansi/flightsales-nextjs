@@ -6,11 +6,7 @@ import { formError } from '../lib/formError';
 import Turnstile from './Turnstile';
 
 // Small modal opened from the listing detail's "Report listing" link.
-// Sends the report to /api/reports which persists + emails admin.
-// Anonymous reporters can submit by providing an email; logged-in
-// users have their reporter_user_id stamped automatically server-side
-// (well, we still pass it from the client — the API uses whichever
-// is present).
+// Contact information is optional. The server resolves signed-in identity.
 const REASONS = [
   { value: 'fake_listing', label: 'Looks fake / scam' },
   { value: 'wrong_price', label: 'Price is misleading' },
@@ -43,7 +39,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
           aircraftId,
           reason,
           details: details.trim() || null,
-          reporterEmail: reporterEmail.trim() || null,
+          reporterEmail: user ? null : reporterEmail.trim() || null,
           turnstileToken,
         }),
       });
@@ -52,8 +48,8 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
       setDone(true);
     } catch (err) {
       setError(formError(err.message));
-                    setTurnstileToken(null);
-                    setAttempt(previous => previous + 1);
+      setTurnstileToken(null);
+      setAttempt(previous => previous + 1);
     } finally {
       setSubmitting(false);
     }
@@ -69,7 +65,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
           <>
             <h3 id="fs-report-title" className="fs-confirm-title">Report submitted</h3>
             <p className="fs-confirm-message">
-              Thanks. Our team will review your report and follow up by email if needed.
+              FlightSales has recorded your report for review.
             </p>
             <div className="fs-confirm-actions">
               <button type="button" className="fs-confirm-btn fs-confirm-btn-primary" onClick={onClose}>Close</button>
@@ -79,7 +75,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
           <form onSubmit={submit}>
             <h3 id="fs-report-title" className="fs-confirm-title">Report this listing</h3>
             <p className="fs-confirm-message">
-              Help us keep FlightSales clean. Reports are anonymous to the seller; our team reviews them privately.
+              Your report goes to FlightSales for review. {user ? 'It will include your account reference.' : 'You can leave your email blank.'} Keep private records out of the report. <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}>
@@ -110,7 +106,7 @@ export default function ReportListingModal({ aircraftId, user, onClose }) {
                 type="email" aria-label="Your email" maxLength={254}
                 className="fs-form-input"
                 style={{ marginBottom: 12 }}
-                placeholder="Your email (so we can follow up)"
+                placeholder="Your email (optional)"
                 value={reporterEmail}
                 onChange={(e) => setReporterEmail(e.target.value)}
               />

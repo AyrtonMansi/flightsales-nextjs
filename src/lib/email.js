@@ -11,8 +11,8 @@
 // Env vars required (set in Vercel):
 //   RESEND_API_KEY     — Resend secret key
 //   EMAIL_FROM         — verified sender, e.g. "FlightSales <noreply@flightsales.com.au>"
-//   EMAIL_REPLY_TO     — optional, e.g. "support@flightsales.com.au"
-//   EMAIL_BCC_ADMIN    — optional, BCC every transactional email here for ops visibility
+//   EMAIL_REPLY_TO     — set only after verifying the support mailbox and staffing
+// Transactional mail has one intended recipient. Review the restricted log for delivery status.
 
 import { createClient } from '@supabase/supabase-js';
 import { renderTemplate } from './emailTemplates';
@@ -53,7 +53,6 @@ async function updateLog(id, patch) {
 export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey }) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM || 'FlightSales <noreply@flightsales.com.au>';
-  const bcc = process.env.EMAIL_BCC_ADMIN || undefined;
   const defaultReplyTo = process.env.EMAIL_REPLY_TO || undefined;
 
   if (!apiKey) {
@@ -74,7 +73,7 @@ export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey 
 
   // Use a stable provider key across retries, including a retried cron run.
   const key=deliveryKey || crypto.randomUUID();
-  const body=JSON.stringify({from,to:[to],bcc:bcc?[bcc]:undefined,reply_to:replyTo||defaultReplyTo,
+  const body=JSON.stringify({from,to:[to],reply_to:replyTo||defaultReplyTo,
     subject:rendered.subject,html:rendered.html,text:rendered.text});
   let failure='transport';
   for(let attempt=0;attempt<3;attempt++) {

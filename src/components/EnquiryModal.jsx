@@ -5,6 +5,7 @@ import { formError } from '../lib/formError';
 import Turnstile from './Turnstile';
 import { formatPriceFull } from '../lib/format';
 import { useDialog } from '../lib/useDialog';
+import { authedFetch } from '../lib/authedFetch';
 import { track } from '../lib/analytics';
 
 const EnquiryModal = ({ listing, onClose, user }) => {
@@ -21,8 +22,6 @@ const EnquiryModal = ({ listing, onClose, user }) => {
     email: user?.email || '',
     phone: user?.phone || '',
     message: `Hi, I'm interested in the ${listing.title}${listing.rego ? ` (${listing.rego})` : ''}. Is it available for an inspection?`,
-    financeStatus: '',
-    hangarStatus: ''
   });
 
   if (sent) return (
@@ -54,6 +53,10 @@ const EnquiryModal = ({ listing, onClose, user }) => {
         </div>
 
         <div className="fs-modal-body">
+              <p className="fs-form-note" style={{ marginBottom: 14 }}>
+                The seller can see your name, email, optional phone number and message so they can reply directly.
+                Keep payment information and private records out of your message. <a href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a>
+              </p>
               <div className="fs-form-group">
                 <label className="fs-form-label" htmlFor="enquiry-name">Full Name *</label>
                 <input id="enquiry-name" required autoComplete="name" maxLength={120}
@@ -70,7 +73,8 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     className="fs-form-input"
                     type="email"
                     placeholder="john@email.com"
-                    value={formData.email}
+                    readOnly={!!user?.email}
+                    value={user?.email || formData.email}
                     onChange={e => setFormData({...formData, email: e.target.value})}
                   />
                 </div>
@@ -84,19 +88,6 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     onChange={e => setFormData({...formData, phone: e.target.value})}
                   />
                 </div>
-              </div>
-              <div className="fs-form-group">
-                <label className="fs-form-label" htmlFor="enquiry-financeStatus">Are you finance pre-approved?</label>
-                <select id="enquiry-financeStatus"
-                  className="fs-form-select"
-                  value={formData.financeStatus}
-                  onChange={e => setFormData({...formData, financeStatus: e.target.value})}
-                >
-                  <option value="">Select...</option>
-                  <option value="pre-approved">Yes, pre-approved</option>
-                  <option value="interested">No, but interested in finance</option>
-                  <option value="cash">Cash buyer</option>
-                </select>
               </div>
               <div className="fs-form-group">
                 <label className="fs-form-label" htmlFor="enquiry-message">Message *</label>
@@ -121,11 +112,11 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 disabled={sending}
                 style={{ opacity: sending ? 0.7 : 1, cursor: sending ? "not-allowed" : "pointer" }}
                 onClick={async () => {
-                  if (!formData.name.trim() || !formData.email.trim() || !formData.message.trim()) {
+                  if (!formData.name.trim() || !(user?.email || formData.email).trim() || !formData.message.trim()) {
                     setSendError("Please fill in your name, email, and message.");
                     return;
                   }
-                  if (!/^\S+@\S+\.\S+$/.test(formData.email.trim())) { setSendError('Enter a valid email address.'); return; }
+                  if (!/^\S+@\S+\.\S+$/.test((user?.email || formData.email).trim())) { setSendError('Enter a valid email address.'); return; }
                   setSending(true);
                   setSendError(null);
                   try {
@@ -134,16 +125,15 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     // seller's in-app notification. Replaces the old
                     // direct-to-Supabase write that left the seller in
                     // the dark.
-                    const res = await fetch('/api/enquiries', {
+                    const res = await authedFetch('/api/enquiries', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
                         aircraftId: listing.id,
                         name: formData.name,
-                        email: formData.email,
+                        email: user?.email || formData.email,
                         phone: formData.phone,
                         message: formData.message,
-                        financeStatus: formData.financeStatus,
                         turnstileToken,
                       }),
                     });
@@ -154,7 +144,9 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                     track('enquiry_submit', { source: 'listing' });
                   } catch (err) {
                     track('enquiry_failed', { source: 'listing' });
-                    setSendError(formError(err.message));
+                    setSendError(err.message === 'own_listing' ? 'You cannot send an enquiry to yourself.'
+                      : err.message === 'buyer_unavailable' ? 'Check your account email and sign in again.'
+                      : formError(err.message));
                     setTurnstileToken(null);
                     setAttempt(previous => previous + 1);
                   } finally {
@@ -165,7 +157,7 @@ const EnquiryModal = ({ listing, onClose, user }) => {
                 {sending ? "Sending..." : "Send Enquiry"}
               </button>
               <p style={{ fontSize: 11, color: "var(--fs-ink-3)", marginTop: 16, textAlign: "center" }}>
-                By submitting, you agree to our Terms and Privacy Policy. Your details will be shared with the seller.
+                By sending this enquiry you agree to the <a href="/terms" target="_blank" rel="noreferrer">Terms of Service</a>.
               </p>
         </div>
       </div>

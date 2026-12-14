@@ -1,100 +1,75 @@
-// POST /api/enquiries
-// Persists a buyer enquiry, notifies the seller and sends a buyer receipt.
-
 import { NextResponse, after } from 'next/server';
 import { sendEmail } from '../../../lib/email';
 import { verifyTurnstileToken } from '../../../lib/turnstile';
 import { rateLimit, callerIp } from '../../../lib/ratelimit';
 import { adminClient } from '../../../lib/requireAdmin';
+import { activeSeller, buyerIdentity, isAddress, publicListing } from './target';
 
 export const runtime = 'nodejs';
 
-function limitedResponse(rl) {
-  if (rl.unavailable) {
-    return NextResponse.json({ ok: false, error: 'abuse_protection_unavailable' }, {
-      status: 503,
-      headers: { 'Retry-After': String(rl.retryAfter || 60) },
-    });
-  }
-  return NextResponse.json({ ok: false, error: 'rate_limited' }, {
-    status: 429,
-    headers: { 'Retry-After': String(rl.retryAfter || 60) },
-  });
-}
+const fields = new Set(['aircraftId', 'name', 'email', 'phone', 'message', 'turnstileToken']);
+const fail = (status, error) => NextResponse.json({ ok: false, error }, { status });
+const unavailable = status => fail(status, status === 503 ? 'no_db' : status === 410 ? 'listing_not_available' : 'listing_not_found');
 
 export async function POST(req) {
-  const ip = callerIp(req);
-  const rl = await rateLimit(`enquiries:${ip}`, { limit: 10, windowMs: 60 * 60 * 1000 });
-  if (!rl.ok) return limitedResponse(rl);
-
+  const rl = await rateLimit(`enquiries:${callerIp(req)}`, { limit: 10, windowMs: 60 * 60 * 1000 });
+  if (!rl.ok) {
+    return NextResponse.json(
+      { ok: false, error: rl.unavailable ? 'abuse_protection_unavailable' : 'rate_limited' },
+      { status: rl.unavailable ? 503 : 429, headers: { 'Retry-After': String(rl.retryAfter || 60) } },
+    );
+  }
   let body;
-  try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: 'invalid_json' }, { status: 400 }); }
-  const { aircraftId, name, email, phone, message, financeStatus, turnstileToken } = body || {};
-
-  if (!(await verifyTurnstileToken(turnstileToken))) {
-    return NextResponse.json({ ok: false, error: 'captcha_failed' }, { status: 400 });
+  try { body = await req.json(); } catch { return fail(400, 'invalid_json'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)
+    || Object.entries(body).some(([key, value]) => !fields.has(key) || (value != null && typeof value !== 'string'))) {
+    return fail(400, 'invalid_fields');
   }
-
-  const cleanName = String(name || '').trim();
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanPhone = String(phone || '').trim();
-  const cleanMessage = String(message || '').trim();
-  if (!aircraftId || !cleanName || !cleanEmail || !cleanMessage) {
-    return NextResponse.json({ ok: false, error: 'missing_fields' }, { status: 400 });
+  const name = body.name?.trim();
+  const email = body.email?.trim().toLowerCase();
+  const phone = body.phone?.trim() || null;
+  const message = body.message?.trim();
+  if (!body.aircraftId || !name || !email || !message) return fail(400, 'missing_fields');
+  if (!isAddress(email)) return fail(400, 'invalid_email');
+  if (message.length > 4000 || name.length > 120 || email.length > 254 || phone?.length > 60) {
+    return fail(400, 'too_long');
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return NextResponse.json({ ok: false, error: 'invalid_email' }, { status: 400 });
-  }
-  if (cleanMessage.length > 4000 || cleanName.length > 120 || cleanEmail.length > 254 || cleanPhone.length > 60) {
-    return NextResponse.json({ ok: false, error: 'too_long' }, { status: 400 });
-  }
+  if (!(await verifyTurnstileToken(body.turnstileToken))) return fail(400, 'captcha_failed');
 
   const supabase = adminClient();
-  if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 503 });
+  if (!supabase) return fail(503, 'no_db');
+  const buyer = await buyerIdentity(req, supabase, email);
+  if (buyer.status !== 200) return fail(buyer.status, buyer.status === 503 ? 'no_db' : 'buyer_unavailable');
 
-  const { data: listing, error: readError } = await supabase
-    .from('aircraft')
-    .select(`id, title, status, user_id, dealer_id, dealer:dealers(id, name)`)
-    .eq('id', aircraftId)
-    .maybeSingle();
-  if (readError) return NextResponse.json({ok:false,error:'no_db'},{status:503});
-  if (!listing) return NextResponse.json({ ok: false, error: 'listing_not_found' }, { status: 404 });
-  if (listing.status !== 'active') return NextResponse.json({ ok: false, error: 'listing_not_available' }, { status: 410 });
+  const target = await publicListing(body.aircraftId);
+  if (target.status !== 200) return unavailable(target.status);
+  const { listing } = target;
+  if (buyer.id === listing.user_id) return fail(403, 'own_listing');
+  const seller = await activeSeller(supabase, listing.user_id);
+  if (seller.status !== 200) return unavailable(seller.status);
 
-  if (!listing.user_id) return NextResponse.json({ok:false,error:'listing_not_available'},{status:410});
-  const { data: enquiry, error: enquiryErr } = await supabase
-    .from('enquiries')
-    .insert({
-      aircraft_id: aircraftId,
-      name: cleanName,
-      email: cleanEmail,
-      phone: cleanPhone || null,
-      message: cleanMessage,
-      finance_status: financeStatus || null,
-      status: 'new',
-    })
-    .select()
-    .single();
-  if (enquiryErr) {
-    console.error('[enquiries] insert failed', enquiryErr.code);
-    return NextResponse.json({ ok: false, error: 'db_insert_failed' }, { status: 500 });
-  }
+  const { data: enquiry, error } = await supabase.from('enquiries')
+    .insert({ aircraft_id: listing.id, type: 'enquiry', name, email, phone, message, status: 'new' })
+    .select('id').single();
+  if (error?.message === 'submission_denied') return unavailable(404);
+  if (error || !enquiry?.id) return fail(500, 'db_insert_failed');
 
-  // A stored enquiry is visible in the seller inbox. Do not make a buyer
-  // retry an accepted submission if a downstream email provider is slow.
+  // The inbox entry is the receipt. Only a verified buyer gets a copy by
+  // email. A guest can receive a direct seller reply at their supplied address.
   after(async () => {
     const aircraftTitle = listing.title || 'your listing';
+    const vars = { buyerName: name, aircraftTitle, aircraftId: listing.id };
     await Promise.allSettled([
       supabase.from('notifications').insert({
-        user_id:listing.user_id,type:'enquiry.received',title:'New enquiry on '+aircraftTitle,
-        body:'Open your dashboard to reply.',link:'/dashboard',
+        user_id: listing.user_id, type: 'enquiry.received', title: 'New enquiry on ' + aircraftTitle,
+        body: 'Open your dashboard to reply.', link: '/dashboard',
       }),
-      sendEmail({to:cleanEmail,template:'enquiry.buyer',vars:{buyerName:cleanName,aircraftTitle,aircraftId}}),
-      supabase.from('profiles').select('email').eq('id',listing.user_id).maybeSingle().then(({data})=>
-        data?.email && sendEmail({to:data.email,template:'enquiry.seller',replyTo:cleanEmail,
-          vars:{buyerName:cleanName,buyerEmail:cleanEmail,buyerPhone:cleanPhone,message:cleanMessage,aircraftTitle,aircraftId}})),
+      sendEmail({
+        to: seller.email, template: 'enquiry.seller', replyTo: email, deliveryKey: 'enquiry-seller-' + enquiry.id,
+        vars: { ...vars, buyerEmail: email, buyerVerified: !!buyer.id, buyerPhone: phone, message },
+      }),
+      buyer.id && sendEmail({ to: email, template: 'enquiry.buyer', deliveryKey: 'enquiry-buyer-' + enquiry.id, vars }),
     ]);
   });
-
   return NextResponse.json({ ok: true, id: enquiry.id });
 }

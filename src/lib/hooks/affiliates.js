@@ -23,10 +23,10 @@ export function useActiveAffiliates(filters = {}) {
         // — a `.select('*')` here (what this used to do) shipped all of
         // them to any anonymous visitor. The view also bakes in the
         // status='active' filter, so it can't be dropped by accident.
-        // See supabase/migrations/2026_08_20_affiliates_public_view.sql.
+        // Current owner approval is enforced by 2026_12_17_enquiry_guard.sql.
         let q = supabase
           .from('affiliates_public')
-          .select('id, slug, name, type, logo_url, website_url, description, cta_text, min_listing_price, max_listing_price, categories, states, display_priority')
+          .select('id, slug, name, type, logo_url, website_url, description, cta_text, min_listing_price, max_listing_price, categories, states, display_priority, authorisation_id, disclosure')
           .order('display_priority', { ascending: true });
         if (type) q = q.eq('type', type);
         const { data } = await q;
@@ -34,19 +34,21 @@ export function useActiveAffiliates(filters = {}) {
         // Apply listing-context filters client-side — they're cheap and
         // letting Postgres handle every combo would mean N queries.
         const filtered = (data || []).filter((a) => {
+          if (!a.authorisation_id || !a.disclosure) return false;
+          if (listingPrice == null && (a.min_listing_price != null || a.max_listing_price != null)) return false;
           if (listingPrice != null) {
-            if (a.min_listing_price && listingPrice < a.min_listing_price) return false;
-            if (a.max_listing_price && listingPrice > a.max_listing_price) return false;
+            if (a.min_listing_price != null && listingPrice < a.min_listing_price) return false;
+            if (a.max_listing_price != null && listingPrice > a.max_listing_price) return false;
           }
-          if (listingCategory && a.categories?.length && !a.categories.includes(listingCategory)) return false;
-          if (listingState && a.states?.length && !a.states.includes(listingState)) return false;
+          if (a.categories?.length && !a.categories.includes(listingCategory)) return false;
+          if (a.states?.length && !a.states.includes(listingState)) return false;
           return true;
         });
         setAffiliates(filtered);
       } catch {
-        setAffiliates([]);
+        if (!cancelled) setAffiliates([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };

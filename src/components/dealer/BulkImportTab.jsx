@@ -309,7 +309,7 @@ export default function BulkImportTab({ user }) {
                 {submitResult.inserted} listing{submitResult.inserted === 1 ? '' : 's'} queued for admin approval
               </h3>
               <p style={{ color: 'var(--fs-ink-3)', marginBottom: 16 }}>
-                We&apos;ll email you as each one goes live. Approval usually takes under 24 hours.
+                Check the status of each aircraft in your inventory. Publication requires approval and an open marketplace.
               </p>
               <button type="button" className="fs-form-submit" onClick={reset}>
                 Import another batch

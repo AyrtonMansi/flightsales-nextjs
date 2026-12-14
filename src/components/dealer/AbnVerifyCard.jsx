@@ -49,12 +49,12 @@ export default function AbnVerifyCard({ user }) {
       });
       const j = await r.json();
       if (!r.ok || !j.ok) {
-        const msg = j.error === 'abn_already_claimed' ? 'This ABN is linked to another account. Contact support@flightsales.com.au.'
+        const msg = j.error === 'abn_already_claimed' ? 'We couldn’t verify your authority to use this ABN.'
                   : j.error === 'invalid_abn'        ? 'That ABN doesn’t look right — check the 11 digits.'
                   : j.error === 'abr_error'          ? `ABR couldn’t find that ABN.${j.detail ? ` (${j.detail})` : ''}`
                   : j.error === 'abr_unreachable'    ? 'Couldn’t reach the Australian Business Register. Try again in a minute.'
-                  : j.error === 'abr_not_configured' ? 'ABN verification isn’t configured on this site yet. Email support@flightsales.com.au.'
-                  : j.error === 'account_suspended' ? 'This account is suspended. Contact support@flightsales.com.au.'
+                  : j.error === 'abr_not_configured' ? 'ABN verification is currently unavailable.'
+                  : j.error === 'account_suspended' ? 'This account is suspended.'
                   : j.error === 'profile_unavailable' || j.error === 'persist_failed' ? 'We couldn’t save your ABN. Refresh your account and try again.'
                   : j.error === 'unauthenticated'    ? 'Sign in first.'
                   : 'Verification failed. Try again.';
@@ -125,7 +125,7 @@ export default function AbnVerifyCard({ user }) {
       </div>
 
       {verified && user.pending_dealer && <p role="status">Your dealer application is awaiting admin review.</p>}
-      {error && <p role="alert" className="fs-abn-error">{error}</p>}
+      {error && <p role="alert" className="fs-abn-error">{error} <a href="/contact">Contact FlightSales</a></p>}
 
       {result && (
         <div className={`fs-abn-result fs-abn-result-${verified ? 'ok' : 'warn'}`}>
