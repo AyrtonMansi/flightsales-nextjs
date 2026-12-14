@@ -30,7 +30,11 @@ A committed submission records the free entitlement and queues a notice atomical
 
 Two workers claim at most 32 jobs per invocation, stop taking work after 30 seconds and leave a five-minute lease on interrupted work. A retry reuses the same provider key. Transport calls allow up to three attempts per claim. The queue allows four claims with waits of 5, 20 and 80 minutes after reported failures. Resend [retains idempotency keys for 24 hours](https://resend.com/docs/dashboard/emails/idempotency-keys). The queue stops automatic attempts 20 hours after the first claim, after four attempts or when an event is 48 hours old. Do not edit in-flight templates or sender details during retries. The same key must describe the same message.
 
-Check these totals as an authorised operator before and after every wave, whenever a job returns 503 and during daily review.
+After the approved delivery summary migration, open **Launch inventory → Check seller emails** with an MFA-verified staff account. This on-demand snapshot shows sending availability, outstanding notices, work due now and provider acceptances and holds from the last 24 hours. Provider acceptance does not prove inbox delivery. The check neither claims work nor exposes destinations. Missing migrations or invalid counts make only this check unavailable.
+
+Review the schedule and provider receipts if work is at least 15 minutes overdue. A notice is urgent once it reaches 18 hours from first attempt or 46 hours from creation. That leaves at most two hours before the corresponding hold threshold. Do not automatically resend a held notice. The snapshot has no send control. Review older holds using the authorised procedure below.
+
+Check these totals as an authorised operator before and after every wave, whenever a job returns 503 and during daily review. Obtain specific approval before production SQL.
 
 ```sql
 SELECT event, state, count(*) AS jobs,

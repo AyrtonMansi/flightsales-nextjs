@@ -48,6 +48,8 @@ BEGIN
       AND NOT has_table_privilege(r,'email_suppressions','SELECT,INSERT,UPDATE,DELETE')
       AND NOT has_function_privilege(r,'fs_request_reconfirmation(uuid,text)','EXECUTE'),
       'operator privileges denied to '||r);
+    PERFORM pg_temp.check_delivery(has_function_privilege(r,'fs_launch_delivery_summary()','EXECUTE')=(r='service_role'),
+      'service-only queue counts for '||r);
     IF r<>'service_role' THEN
       PERFORM pg_temp.check_delivery(NOT has_function_privilege(r,'fs_claim_launch_delivery()','EXECUTE')
         AND NOT has_function_privilege(r,'fs_finish_launch_delivery(uuid,uuid,text)','EXECUTE')
@@ -72,6 +74,8 @@ ROLLBACK TO before_submission;
 SELECT pg_temp.check_delivery(fs_claim_launch_delivery() IS NULL,'rollback removes notice');
 SELECT pg_temp.reserve(10);
 SELECT fs_launch_reserve(pg_temp.uid(10),pg_temp.uid(1));
+SELECT pg_temp.check_delivery((fs_launch_delivery_summary()->>'due')::integer=1
+  AND (SELECT count(*) FROM jsonb_object_keys(fs_launch_delivery_summary()))=6,'summary is count-only, no job claimed');
 DO $$
 DECLARE job jsonb := fs_claim_launch_delivery();
 BEGIN
@@ -125,11 +129,15 @@ UPDATE public.profiles SET suspended_at=NULL WHERE id=pg_temp.uid(1);
 SELECT pg_temp.reserve(15);
 UPDATE public.launch_delivery SET first_attempt_at=now()-interval '21 hours',attempts=1 WHERE item=pg_temp.uid(15);
 SELECT pg_temp.check_delivery(fs_claim_launch_delivery()->>'state'='held','uncertain hand-off beyond retry horizon');
+SELECT pg_temp.check_delivery((fs_launch_delivery_summary()->>'held_24h')::integer>=1,'held notices visible');
 SELECT pg_temp.reserve(16);
 UPDATE public.launch_delivery SET attempts=4 WHERE item=pg_temp.uid(16);
 SELECT pg_temp.check_delivery(fs_claim_launch_delivery()->>'state'='held','exhausted attempts');
 SELECT pg_temp.reserve(17);
 UPDATE public.launch_delivery SET created_at=now()-interval '49 hours' WHERE item=pg_temp.uid(17);
+UPDATE public.launch_delivery SET due_at=now()-interval '16 minutes' WHERE item=pg_temp.uid(17);
+SELECT pg_temp.check_delivery((fs_launch_delivery_summary()->>'overdue')::integer=1 AND
+  (fs_launch_delivery_summary()->>'urgent')::integer>=1,'aged notices flagged before processing');
 SELECT pg_temp.check_delivery(fs_claim_launch_delivery()->>'state'='held','stale backlog');
 SELECT pg_temp.reserve(18);
 INSERT INTO public.email_suppressions(email_hash,scope,reason) VALUES(pg_temp.address_hash(1),'all','bounce');

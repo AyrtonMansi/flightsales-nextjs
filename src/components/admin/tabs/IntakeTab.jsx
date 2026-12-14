@@ -11,6 +11,33 @@ const outcomes={
   listing_changed:'Marketplace listing has changed. Check the original details before reopening.',
   photo_check:'Photo verification required', eligible:'Qualifies for launch',
 };
+function SellerNotices() {
+  const [check,setCheck]=useState(null);
+  async function inspect() {
+    setCheck({loading:true});
+    try {
+      const res=await authedFetch(endpoint+'?summary=delivery',{cache:'no-store'});
+      if(!res.ok) throw new Error();
+      const totals=await res.json();
+      if(typeof totals.enabled!=='boolean') throw new Error();
+      setCheck({...totals,at:new Date().toLocaleTimeString('en-AU',{hour:'numeric',minute:'2-digit'})});
+    } catch {setCheck({unavailable:true});}
+  }
+  return <div style={{marginBlock:16}}>
+    <button type="button" className="fs-btn fs-btn-secondary" style={{minHeight:44,paddingInline:16}}
+      onClick={inspect} disabled={check?.loading}>{check?.loading?'Checking…':'Check seller emails'}</button>
+    {check?.unavailable&&<p role="alert">Delivery status unavailable. Check your access and try again before following up.</p>}
+    {check?.at&&<div role="status" style={{marginTop:10}}>
+      <strong>Seller notices at {check.at} · Sending {check.enabled?'enabled':'off'}</strong>
+      <p>{check.queued} outstanding · {check.due} due now · {check.overdue} overdue by 15 minutes or more</p>
+      <p>Past 24 hours · {check.accepted_24h} accepted by provider · {check.held_24h} held for review</p>
+      {check.urgent>0&&<p><strong>{check.urgent} at risk of missing the retry window.</strong></p>}
+      {!!(check.overdue||check.urgent||check.held_24h||(!check.enabled&&check.queued))&&
+        <p>Review the schedule and provider receipts before following up. Avoid duplicate sends.</p>}
+    </div>}
+  </div>;
+}
+
 function SellerContact({id}) {
   const [state,setState]=useState(null);
   useEffect(()=>{
@@ -181,6 +208,7 @@ export default function IntakeTab() {
     </div>
     {notice&&<p role="status">{notice}</p>}
     {!data?<p role="status">Checking inventory…</p>:data.unavailable?<p role="alert">Queue unavailable. Check your signed-in session and refresh.</p>:<>
+      <SellerNotices/>
       <h3>{s.qualifying_aircraft} of 100 aircraft · {s.qualifying_sellers} sellers</h3>
       <p>{s.in_pipeline} in review or approved · {s.conflicts} possible duplicates · {s.awaiting_confirmation} awaiting confirmation</p>
       {s.inventory_snapshot&&<p style={{overflowWrap:'anywhere'}}>Inventory reference {s.inventory_snapshot}</p>}

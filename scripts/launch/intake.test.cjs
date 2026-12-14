@@ -18,6 +18,7 @@ async function run(opts={}) {
   const record={id:item,user_id:'seller',stage:'reserved',is_test:false,review_state:'pending', ...opts.reservation}
   const owner={id:'seller',email:'seller@example.invalid',email_confirmed_at:'2026-01-01',...opts.owner}
   const adminC={
+    async rpc(name){lookups.push(name);return {data:opts.summary,error:opts.unavailable}},
     from(name){
       if (name==='admin_audit') return {insert:async value=>{
         writes.push(value)
@@ -38,12 +39,13 @@ async function run(opts={}) {
   }
   const exports={}
   const mocks={
+    '@/lib/email':{mailEnabled:flag=>flag==='LAUNCH_EMAILS_ENABLED'&&!!opts.enabled},
     '@/lib/requireAdmin':{requireAdmin:async()=>opts.denied?null:{adminC,user:{id:'reviewer',email_confirmed_at:'2026-01-01'}}},
     '@/lib/ratelimit':{rateLimit:async()=>({ok:!opts.limited})},
     'node:crypto':require('node:crypto'),
   }
   new vm.Script(code).runInNewContext({exports,URL,Response,require:name=>mocks[name]})
-  const response=await exports.POST(new Request('https://local.invalid/api/admin/intake',{
+  const response=opts.summary ? await exports.GET(new Request('https://local.invalid/api/admin/intake?summary=delivery')) : await exports.POST(new Request('https://local.invalid/api/admin/intake',{
     method:'POST',headers:{'content-type':'application/json'},
     body:JSON.stringify({id:item,action:'verify_contact',...opts.extra}),
   }))
@@ -76,4 +78,20 @@ test('reviewer receives only the confirmed mailbox and the audit contains no con
   assert.deepEqual(r.result,{email:'seller@example.invalid'})
   assert.deepEqual(JSON.parse(JSON.stringify(r.writes)),[{admin_id:'reviewer',action:'launch.contact_viewed',
     target_type:'launch_reservation',target_id:item}])
+})
+
+test('staff queue summary excludes contacts, never claims work and distinguishes outages from zero',async()=>{
+  const counts={queued:40,due:32,overdue:4,urgent:1,accepted_24h:13,held_24h:2}
+  const summary={...counts,recipient:'synthetic@example.invalid',receipt:'private'}
+  const closed=await run({summary,denied:true})
+  assert.equal(closed.status,403)
+  assert.deepEqual(closed.lookups,[])
+  const off=await run({summary})
+  assert.deepEqual(off.lookups,['fs_launch_delivery_summary'])
+  assert.deepEqual(off.writes,[])
+  assert.deepEqual(off.result,{...counts,enabled:false})
+  assert.deepEqual((await run({summary,enabled:true})).result,{...counts,enabled:true})
+  for(const overrides of [{unavailable:true},{summary:{}},{summary:{...summary,due:99}},{summary:{...summary,held_24h:-1}}]){
+    assert.equal((await run({summary,...overrides})).status,503)
+  }
 })

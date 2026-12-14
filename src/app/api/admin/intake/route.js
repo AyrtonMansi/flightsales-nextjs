@@ -18,6 +18,19 @@ export async function GET(request) {
     if (!auth?.user.email_confirmed_at) return denied();
     const client=auth.adminC;
     const params=new URL(request.url).searchParams;
+    if (params.get('summary')==='delivery') {
+      // Keep the inventory queue usable on earlier schemas. Only an explicit
+      // staff check calls the optional summary, which never claims a job.
+      const {data,error}=await client.rpc('fs_launch_delivery_summary');
+      if (error || !data) return missing();
+      const counts={};
+      for (const key of ['queued','due','overdue','urgent','accepted_24h','held_24h']) {
+        if (!Number.isSafeInteger(data[key]) || data[key]<0) return missing();
+        counts[key]=data[key];
+      }
+      if (counts.due>counts.queued || counts.overdue>counts.due || counts.urgent>counts.queued) return missing();
+      return json({...counts,enabled:mailEnabled('LAUNCH_EMAILS_ENABLED')});
+    }
     const id=params.get('id');
     if (id!==null) {
       const slot=params.get('slot');
