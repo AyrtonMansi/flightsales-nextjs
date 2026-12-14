@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icons } from '../Icons';
 import CheckboxList from './CheckboxList';
 import MakeModelTree from './MakeModelTree';
@@ -123,10 +123,14 @@ export default function FilterColumn({ state, dispatch, catalogue, facets }) {
 
   const validMakeNames = makesDecorated.map(o => o.value);
   const validModelValues = Object.values(modelsByMakeSlug).flat().map(o => o.value);
-  const catsKey = state.categories.join('|');
-  const makesKey = state.manufacturers.join('|');
+  const parents = JSON.stringify([state.categories, state.manufacturers]);
+  const previousParents = useRef(parents);
 
   useEffect(() => {
+    // A shared URL can name a model missing from the seed catalogue. Only
+    // prune dependants after a buyer changes the make or category.
+    if (previousParents.current === parents) return;
+    previousParents.current = parents;
     if (state.categories.length && state.manufacturers.length) {
       const next = state.manufacturers.filter(name => validMakeNames.includes(name));
       if (next.length !== state.manufacturers.length) {
@@ -144,7 +148,7 @@ export default function FilterColumn({ state, dispatch, catalogue, facets }) {
     }
     // Parent filter changes are the only intended cleanup trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catsKey, makesKey]);
+  }, [parents]);
 
   const perfActive = countActiveInSection(state, SECTION_FIELDS.performance);
   const engActive = countActiveInSection(state, SECTION_FIELDS.engine);

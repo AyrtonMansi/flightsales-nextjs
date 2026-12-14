@@ -15,6 +15,7 @@ import MobileFilterSheet from '../MobileFilterSheet';
 import EmptyState from '../EmptyState';
 import FilterColumn from '../filters/FilterColumn';
 import ActiveFilterChips from '../filters/ActiveFilterChips';
+import SavedSearches from '../filters/SavedSearches';
 import { track } from '../../lib/analytics';
 import {
   initialFilters, filterReducer, toQueryFilters, countActiveTotal,
@@ -166,10 +167,12 @@ const BuyPage = ({ initialQuery = '', initialData = null, landing = null }) => {
   const heading = onLanding ? landing.heading : 'Aircraft for sale';
   const filterCount = activeFilterCount - (state.search ? 1 : 0);
 
+  const currentFilters = () => draft === null ? state : searchSeed(parseAiQuery(draft), committed);
+
   const openFilters = () => {
     // A tap can precede the live search debounce. Start the sheet from
     // exactly what is in the field, even on a quick tap after typing.
-    if (draft !== null) setPreview(searchSeed(parseAiQuery(draft), committed));
+    if (draft !== null) setPreview(currentFilters());
     setSideOpen(true);
   };
 
@@ -193,6 +196,7 @@ const BuyPage = ({ initialQuery = '', initialData = null, landing = null }) => {
                     <>{resultTotal.toLocaleString('en-AU')} {resultTotal === 1 ? 'result' : 'results'}</>
                   )}
                 </span>
+                {user?.id && <SavedSearches key={user.id} userId={user.id} readFilters={currentFilters} />}
               </div>
               {onLanding && <p>{landing.intro}</p>}
             </header>
