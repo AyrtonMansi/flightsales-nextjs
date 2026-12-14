@@ -234,3 +234,40 @@ test('photos are local until submit, retry resumes on the same owned row',async 
   expect(saved.images).toHaveLength(2);
   expect(saved.images[0]).not.toBe(saved.images[1]);
 });
+
+test("seller can look up a short rego, correct CASA suggestions and switch to manual entry",async({page})=>{
+  await page.setViewportSize({width:375,height:812});
+  await page.addInitScript(s=>localStorage.setItem('sb-127-auth-token',JSON.stringify(s)),fixtureSession());
+  await page.route('**/api/casa-lookup?*',async route=>{
+    const mark=new URL(route.request().url()).searchParams.get('rego');
+    if (mark!=='VH-A2C') return route.fulfill({status:503,json:{available:false}});
+    return route.fulfill({json:{registration:mark,manufacturer:'Fixture Aircraft',model:'S2',year:2010,
+      date:'2026-12-13',category:'Single Engine Piston',mtow_kg:1100}});
+  });
+  await page.goto('/sell');
+  const rego=page.locator('#sell-rego-lookup');
+  await expect(page.getByRole('button',{name:'Continue to Specs'})).toHaveCount(0);
+  await rego.fill('a2c');
+  await page.getByRole('button',{name:'Look up rego'}).click();
+  await expect(page.locator('#sell-rego')).toHaveValue('VH-A2C');
+  await expect(page.locator('#sell-manufacturer')).toHaveValue('Fixture Aircraft');
+  await expect(page.locator('#sell-model')).toHaveValue('S2');
+  await expect(page.locator('#sell-category')).toHaveValue('Single Engine Piston');
+  await expect(page.locator('#sell-year')).toHaveValue('2010');
+  await expect(page.getByText(/CASA register dated 13 Dec 2026/)).toBeVisible();
+  await page.locator('#sell-price').fill('125000');
+  await page.locator('#sell-state').selectOption('QLD');
+  await page.getByRole('button',{name:'Continue to Specs'}).click();
+  await expect(page.locator('#sell-mtow')).toHaveValue('1100');
+  await page.locator('#sell-mtow').fill('1150');
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await page.locator('#sell-manufacturer').fill('Owner-built example');
+  await page.locator('#sell-model').fill('Corrected model');
+  await rego.fill('vh-xyz');
+  await rego.press('Enter');
+  await expect(page.getByText(/register is unavailable/)).toBeVisible();
+  await expect(page.locator('#sell-model')).toHaveValue('Corrected model');
+  await expect(page.locator('#sell-year')).toHaveValue('');
+  await expect(page.locator('#sell-manufacturer')).toHaveValue('Owner-built example');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(2);
+});
