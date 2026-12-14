@@ -8,6 +8,21 @@
 
 import { test, expect } from '@playwright/test';
 
+import { accountDestination, confirmationUrl } from '../../src/lib/accountPaths';
+
+test('account links keep the selected workspace and discard unsupported destinations', () => {
+  const origin = 'https://example.test';
+  for (const next of ['/sell', '/dashboard', '/dashboard?tab=saved', '/dashboard?tab=listings']) {
+    const link = new URL(confirmationUrl(origin, next));
+    expect(link.origin).toBe(origin);
+    expect(link.pathname).toBe('/auth/callback');
+    expect(link.searchParams.get('next')).toBe(next);
+  }
+  for (const next of [undefined, '/dashboard?tab=admin', '/admin', '//example.test', 'https://example.test']) {
+    expect(accountDestination(next)).toBe('/dashboard');
+  }
+});
+
 test.describe('Auth form', () => {
   test('login page renders and toggles to register mode', async ({ page }) => {
     await page.goto('/login');

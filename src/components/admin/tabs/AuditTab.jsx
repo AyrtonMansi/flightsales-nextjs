@@ -1,7 +1,5 @@
 'use client';
-import { useMemo } from 'react';
 import { useAdminAudit } from '../../../lib/hooks';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 
 // Read-only viewer for admin_audit. Every admin mutation writes a row
@@ -20,7 +18,8 @@ const ACTION_LABELS = {
   'listing.unpublish': 'Listing unpublished',
   'listing.feature': 'Listing featured',
   'listing.unfeature': 'Listing unfeatured',
-  'listing.archive': 'Listing archived (sold)',
+  'listing.sold': 'Listing sold',
+  'listing.archive': 'Listing archived',
   'listing.restore': 'Listing restored',
   'dealer_app.approve': 'Dealer app approved',
   'dealer_app.reject': 'Dealer app rejected',
@@ -32,29 +31,17 @@ const ACTION_LABELS = {
 };
 
 export default function AuditTab() {
-  const { rows, loading } = useAdminAudit({ limit: 500 });
-
-  const decorated = useMemo(() => rows.map(r => ({
-    ...r,
-    actionLabel: ACTION_LABELS[r.action] || r.action,
-    summary: summarise(r),
-  })), [rows]);
-
-  const t = useTableState(decorated, {
-    pageSize: 50,
-    searchFields: ['actionLabel', 'target_type', 'target_id', 'summary'],
-    defaultSort: { field: 'created_at', direction: 'desc' },
-  });
+  const {t,loading}=useAdminAudit();
 
   return (
     <>
       <AdminTableToolbar
         search={t.search} onSearch={t.setSearch}
         placeholder="Search action, target id, summary…"
-        filteredCount={t.filteredCount} totalCount={rows.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
       />
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading audit log…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty">
@@ -73,7 +60,7 @@ export default function AuditTab() {
               </tr>
             </thead>
             <tbody>
-              {t.pageRows.map(r => (
+              {t.pageRows.map(r=>({...r,actionLabel:ACTION_LABELS[r.action]||r.action,summary:summarise(r)})).map(r => (
                 <tr key={r.id}>
                   <td className="fs-admin-cell-muted">
                     {r.created_at ? new Date(r.created_at).toLocaleString() : '—'}

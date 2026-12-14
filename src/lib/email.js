@@ -47,16 +47,18 @@ async function updateLog(id, patch) {
   try { await supabase.from('email_log').update(patch).eq('id', id); } catch {}
 }
 
-export async function sendEmail({ to, template, vars = {}, replyTo }) {
+/**
+ * @param {{to:string, template:string, vars?:Record<string,unknown>, replyTo?:string, deliveryKey?:string}} options
+ */
+export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey }) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM || 'FlightSales <noreply@flightsales.com.au>';
   const bcc = process.env.EMAIL_BCC_ADMIN || undefined;
   const defaultReplyTo = process.env.EMAIL_REPLY_TO || undefined;
 
   if (!apiKey) {
-    // Soft-fail in dev / preview without keys — log but don't throw so
+    // Soft-fail in dev / preview without keys — don't throw so
     // that the parent flow (e.g. enquiry submit) still succeeds.
-    console.warn(`[email] RESEND_API_KEY not set — would have sent ${template} to ${to}`);
     return { ok: false, reason: 'no_api_key' };
   }
 
@@ -70,32 +72,27 @@ export async function sendEmail({ to, template, vars = {}, replyTo }) {
     status: 'pending',
   });
 
-  try {
-    const res = await fetch(RESEND_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [to],
-        bcc: bcc ? [bcc] : undefined,
-        reply_to: replyTo || defaultReplyTo,
-        subject: rendered.subject,
-        html: rendered.html,
-        text: rendered.text,
-      }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      await updateLog(logId, { status: 'failed', error: body?.message || `HTTP ${res.status}` });
-      return { ok: false, reason: 'send_failed', error: body?.message };
-    }
-    await updateLog(logId, { status: 'sent', provider_id: body?.id });
-    return { ok: true, id: body?.id };
-  } catch (err) {
-    await updateLog(logId, { status: 'failed', error: err?.message || 'unknown' });
-    return { ok: false, reason: 'exception', error: err?.message };
+  // Use a stable provider key across retries, including a retried cron run.
+  const key=deliveryKey || crypto.randomUUID();
+  const body=JSON.stringify({from,to:[to],bcc:bcc?[bcc]:undefined,reply_to:replyTo||defaultReplyTo,
+    subject:rendered.subject,html:rendered.html,text:rendered.text});
+  let failure='transport';
+  for(let attempt=0;attempt<3;attempt++) {
+    if(attempt) await new Promise(resolve=>setTimeout(resolve,250*2**attempt));
+    try {
+      const res=await fetch(RESEND_ENDPOINT,{
+        method:'POST',body,signal:AbortSignal.timeout(5000),
+        headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','Idempotency-Key':key},
+      });
+      const result=await res.json().catch(()=>null);
+      if(res.ok && result?.id) {
+        await updateLog(logId,{status:'sent',provider_id:result.id});
+        return {ok:true,id:result.id};
+      }
+      failure='HTTP '+res.status;
+      if(res.status<500 && ![408,429].includes(res.status)) break;
+    } catch { failure='transport'; }
   }
+  await updateLog(logId,{status:'failed',error:failure});
+  return {ok:false,reason:'send_failed'};
 }

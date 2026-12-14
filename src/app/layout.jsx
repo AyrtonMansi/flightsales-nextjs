@@ -1,18 +1,28 @@
 import './globals.css';
 import './ship-polish.css';
 import './product.css';
+import './marketplace.css';
+import AppProvider from '@/components/AppProvider';
 import CompareProvider from '@/components/CompareProvider';
+import Footer from '@/components/Footer';
 import PasswordGate from '@/components/PasswordGate';
 import { isSiteGated } from '@/lib/siteGate';
+import { SITE_URL } from '@/lib/routes';
 
 // Evaluated on the server at build/render time. Single source of truth for
 // whether the pre-launch password wall is up — see src/lib/siteGate.js.
 const GATED = isSiteGated();
 
+const DESCRIPTION = 'Browse and list aircraft for sale across Australia. FlightSales connects buyers with aviation businesses and private sellers.';
+
 export const metadata = {
-  title: 'FlightSales.com.au | Australia\'s Aircraft Marketplace',
-  description: 'Browse and list aircraft for sale across Australia. FlightSales connects buyers with aviation businesses and private sellers.',
-  keywords: 'aircraft for sale, planes for sale australia, aviation marketplace, buy aircraft, sell aircraft, cessna, cirrus, piper, helicopter',
+  metadataBase: new URL(SITE_URL),
+  title: {
+    default: "FlightSales | Australia's aircraft marketplace",
+    template: '%s | FlightSales',
+  },
+  description: DESCRIPTION,
+  applicationName: 'FlightSales',
   robots: GATED
     ? { index: false, follow: false }
     : {
@@ -26,17 +36,21 @@ export const metadata = {
         },
       },
   openGraph: {
-    title: 'FlightSales.com.au | Buy & Sell Aircraft',
-    description: 'Australia\'s aircraft marketplace for dealer and private listings.',
-    url: 'https://flightsales.com.au',
+    title: "FlightSales | Australia's aircraft marketplace",
+    description: DESCRIPTION,
+    url: '/',
     siteName: 'FlightSales',
+    locale: 'en_AU',
     type: 'website',
   },
+  twitter: { card: 'summary_large_image' },
+  formatDetection: { telephone: false },
 };
 
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
+  themeColor: '#0a0a0a',
 };
 
 export default function RootLayout({ children }) {
@@ -71,7 +85,9 @@ export default function RootLayout({ children }) {
       </head>
       <body>
         <PasswordGate enabled={GATED}>
-          <CompareProvider>{children}</CompareProvider>
+          <CompareProvider>
+            <AppProvider footer={<Footer />}>{children}</AppProvider>
+          </CompareProvider>
         </PasswordGate>
       </body>
     </html>

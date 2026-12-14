@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { safeNext } from '../lib/safeNext';
 import { useNotifications } from '../lib/hooks';
 import { Icons } from './Icons';
 
@@ -20,7 +21,8 @@ export default function NotificationBell({ user, setPage }) {
     if (!n.read_at) await markRead(n.id);
     setOpen(false);
     if (n.link && typeof window !== 'undefined') {
-      window.location.assign(n.link);
+      // Notification rows are data; only follow links back into this site.
+      window.location.assign(safeNext(n.link));
       return;
     }
     setPage?.('dashboard');

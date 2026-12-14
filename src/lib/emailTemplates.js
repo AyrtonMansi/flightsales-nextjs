@@ -120,6 +120,17 @@ const TEMPLATES = {
   }),
 
   // 5. Listing approved → seller
+  'listing.renewal': v => ({
+    subject:'Renew your listing — '+v.aircraftTitle,
+    html:shell({preheader:'Your listing expires soon.',body:'<p>'+escape(v.aircraftTitle)+' expires on '+escape(v.date)+'. In your dashboard, open your aircraft and choose “Renew for 60 days” from the status menu before expiry.</p>'+btn(SITE+'/dashboard','Open dashboard')}),
+    text:v.aircraftTitle+' expires on '+v.date+'. Choose “Renew for 60 days” in the listing status menu before expiry. '+SITE+'/dashboard',
+  }),
+  'listing.expired': v => ({
+    subject:'Your listing has expired — '+v.aircraftTitle,
+    html:shell({preheader:'Your aircraft is now archived.',body:'<p>'+escape(v.aircraftTitle)+' was archived on '+escape(v.date)+'. To list again, check the details and choose “Resubmit for review” from its status menu. Publication requires approval.</p>'+btn(SITE+'/dashboard','Open dashboard')}),
+    text:v.aircraftTitle+' expired on '+v.date+'. Choose “Resubmit for review” from its status menu. Publication requires approval. '+SITE+'/dashboard',
+  }),
+
   'listing.approved': (v) => ({
     subject: `Your listing is live — ${v.aircraftTitle}`,
     html: shell({
@@ -221,7 +232,7 @@ const TEMPLATES = {
         <p style="margin:0;color:#71717a;font-size:13px;">You can change your alert preferences in your dashboard.</p>
       `,
     }),
-    text: `${v.matchCount} new aircraft match your saved search "${v.searchName}". View: ${SITE}/buy`,
+    text: `${v.matchCount} new aircraft match your saved search "${v.searchName}". View: ${SITE}/buy` + (v.queryString ? '?'+v.queryString : ''),
   }),
 
   // Lead delivery — sent to the partner's lead_email when method='email'.

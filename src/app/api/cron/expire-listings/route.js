@@ -1,108 +1,50 @@
-// GET /api/cron/expire-listings
-// Scheduled by Vercel Cron (vercel.json). Two passes:
-//
-//   1. Listings whose `expires_at` is within 7 days AND no
-//      renewal_reminder_sent_at — email the seller a renewal reminder
-//      and stamp renewal_reminder_sent_at so we don't spam.
-//
-//   2. Listings whose `expires_at` is in the past AND status != 'sold'
-//      → status = 'archived'. Seller can renew from their dashboard
-//      (which resets expires_at to NOW() + 60 days).
-//
-// Auth: Vercel Cron sends a request with `Authorization: Bearer
-// <CRON_SECRET>`. We verify it before running so an attacker can't
-// manually fire the endpoint and trigger a flood of renewal emails.
-
-import { NextResponse } from 'next/server';
 import { sendEmail } from '../../../../lib/email';
-import { adminClient } from '../../../../lib/requireAdmin';
+import { accepted } from '../../../../lib/delivery';
+export const runtime='nodejs';
+import { scheduled, sendToOwners } from '../../../../lib/cron';
+import { pages } from '../../../../lib/pages';
+import { deliverBatch } from '../../../../lib/delivery';
 
-export const runtime = 'nodejs';
-
-export async function GET(req) {
-  // Verify the Vercel Cron header.
-  const auth = req.headers.get('authorization') || '';
-  const expected = process.env.CRON_SECRET;
-  if (!expected || auth !== `Bearer ${expected}`) {
-    return NextResponse.json({ ok: false, error: 'unauthorized' }, { status: 401 });
-  }
-
-  const supabase = adminClient();
-  if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 500 });
-
-  const now = new Date();
-  const sevenDays = new Date(now.getTime() + 7 * 86400000).toISOString();
-
-  // Pass 1 — renewal reminders.
-  const { data: dueSoon } = await supabase
-    .from('aircraft')
-    .select(`id, title, user_id, expires_at, profile:profiles!user_id(email, full_name)`)
-    .eq('status', 'active')
-    .lte('expires_at', sevenDays)
-    .gt('expires_at', now.toISOString())
-    .is('renewal_reminder_sent_at', null);
-
-  const remindable = (dueSoon || []).filter(row => row.profile?.email);
-  await Promise.all(remindable.map(row => {
-    const daysLeft = Math.max(1, Math.ceil((new Date(row.expires_at) - now) / 86400000));
-    return sendEmail({
-      to: row.profile.email,
-      template: 'listing.approved',  // re-uses the visual shell; subject overridden via vars
-      vars: {
-        aircraftTitle: row.title,
-        aircraftId: row.id,
-        renewalDays: daysLeft,
-      },
-    });
-  }));
-  if (remindable.length) {
-    await supabase
-      .from('aircraft')
-      .update({ renewal_reminder_sent_at: now.toISOString() })
-      .in('id', remindable.map(row => row.id));
-  }
-  const remindersSent = remindable.length;
-
-  // Pass 2 — auto-archive expired listings.
-  const { data: expired } = await supabase
-    .from('aircraft')
-    .select('id, user_id')
-    .eq('status', 'active')
-    .lte('expires_at', now.toISOString());
-
-  if (expired && expired.length) {
-    await supabase
-      .from('aircraft')
-      .update({ status: 'archived' })
-      .in('id', expired.map(r => r.id));
-
-    // Notify each seller their listing expired (skip if email infra
-    // unavailable; the status change is the source of truth). One
-    // batched profiles lookup instead of one query per expired listing.
-    const ownerIds = [...new Set(expired.map(r => r.user_id).filter(Boolean))];
-    const { data: owners } = ownerIds.length
-      ? await supabase.from('profiles').select('id, email').in('id', ownerIds)
-      : { data: [] };
-    const emailByOwnerId = new Map((owners || []).map(o => [o.id, o.email]));
-
-    await Promise.all(expired.map(async (row) => {
-      const email = row.user_id ? emailByOwnerId.get(row.user_id) : null;
-      if (!email) return;
-      await sendEmail({
-        to: email,
-        template: 'listing.rejected', // re-uses template; reason explains expiry
-        vars: {
-          aircraftTitle: 'Your listing',
-          aircraftId: row.id,
-          reason: 'Your listing reached its 60-day expiry and has been auto-archived. Open your dashboard to renew it for another 60 days.',
-        },
-      });
-    }));
-  }
-
-  return NextResponse.json({
-    ok: true,
-    remindersSent,
-    archived: expired?.length || 0,
-  });
+function date(value){
+  return new Date(value).toLocaleString('en-AU',{timeZone:'Australia/Brisbane',dateStyle:'medium',timeStyle:'short'})+' AEST';
 }
+export const GET=scheduled(async(db,now,stats)=>{
+  const cutoff=now.toISOString();
+  let archived=0;
+  for(;;){
+    const {data,error}=await db.rpc('fs_expire_batch',{cutoff});
+    if(error) throw error;
+    archived+=data;
+    if(data<250) break;
+  }
+  const reminders=()=>db.from('aircraft').select('id,user_id,title,expires_at').eq('status','active')
+    .gt('expires_at',cutoff).lte('expires_at',new Date(now.getTime()+7*86400000).toISOString()).is('renewal_reminder_sent_at',null);
+  await sendToOwners(db,reminders,stats,async(row,to)=>{
+    const result=await sendEmail({to,template:'listing.renewal',deliveryKey:'renew-'+row.id+'-'+Date.parse(row.expires_at),
+      vars:{aircraftTitle:row.title,date:date(row.expires_at)}});
+    return accepted(result,()=>db.from('aircraft').update({renewal_reminder_sent_at:cutoff})
+      .eq('id',row.id).eq('status','active').eq('expires_at',row.expires_at).select('id').single());
+  });
+  const remindersSent=stats.sent;
+  const notices=()=>db.from('expiry_notices').select('id,expired_at,aircraft(title,expires_at,status,user_id)');
+  for await(const batch of pages(notices,100)){
+    const ids=[...new Set(batch.map(n=>n.aircraft?.user_id).filter(Boolean))];
+    const {data,error}=ids.length?await db.from('profiles').select('id,email').in('id',ids).is('suspended_at',null):{data:[]};
+    if(error) throw error;
+    const owners=new Map(data.map(o=>[o.id,o.email]));
+    await deliverBatch(batch,async notice=>{
+      const row=notice.aircraft;
+      const to=owners.get(row?.user_id);
+      const remove=()=>db.from('expiry_notices').delete().eq('id',notice.id);
+      if(!to || row.status!=='archived' || row.expires_at!==notice.expired_at){
+        const {error}=await remove();
+        if(error) throw error;
+        return;
+      }
+      const result=await sendEmail({to,template:'listing.expired',deliveryKey:'expired-'+notice.id,
+        vars:{aircraftTitle:row.title,date:date(row.expires_at)}});
+      return accepted(result,remove);
+    },stats);
+  }
+  return {archived,remindersSent};
+});

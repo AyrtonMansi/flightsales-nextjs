@@ -2,21 +2,16 @@
 import { useState } from 'react';
 import { useNewsArticles } from '../../../lib/hooks';
 import { showToast } from '../../../lib/toast';
-import useTableState from '../../../lib/useTableState';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import ConfirmDialog from '../ConfirmDialog';
 import NewsEditor from '../NewsEditor';
 
 export default function ContentTab() {
-  const { articles, loading, createArticle, updateArticle, deleteArticle } = useNewsArticles();
+  const { t, loading, createArticle, updateArticle, deleteArticle } = useNewsArticles();
   const [editing, setEditing] = useState(null); // article object | { isNew: true } | null
   const [deleteTarget, setDeleteTarget] = useState(null);
 
-  const t = useTableState(articles, {
-    pageSize: 25,
-    searchFields: ['title', 'excerpt', 'category', 'slug'],
-    defaultSort: { field: 'date', direction: 'desc' },
-  });
+
 
   const handleSave = async (payload) => {
     try {
@@ -54,7 +49,7 @@ export default function ContentTab() {
       <AdminTableToolbar
         search={t.search} onSearch={t.setSearch}
         placeholder="Search title, excerpt, slug…"
-        filteredCount={t.filteredCount} totalCount={articles.length}
+        filteredCount={t.filteredCount} totalCount={t.counts.total}
         right={
           <button
             type="button"
@@ -66,7 +61,7 @@ export default function ContentTab() {
         }
       />
 
-      {loading ? (
+      {t.error ? <button onClick={t.refetch}>Data unavailable. Retry</button> : loading ? (
         <div className="fs-admin-loading">Loading articles…</div>
       ) : t.filteredCount === 0 ? (
         <div className="fs-admin-empty">

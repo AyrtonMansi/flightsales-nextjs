@@ -1,14 +1,12 @@
-import PageShell from '@/components/PageShell';
-
-const SITE = 'https://flightsales.com.au';
+import AdminRoute from '@/components/routes/AdminRoute';
 
 export const metadata = {
-  title: 'Admin | FlightSales',
-  description: 'Admin console.',
-  alternates: { canonical: `${SITE}/admin` },
+  title: 'Operations',
+  description: 'FlightSales operations console.',
+  alternates: { canonical: '/admin' },
   robots: { index: false, follow: false },
 };
 
 export default function Page() {
-  return <PageShell initialPage="admin" />;
+  return <AdminRoute />;
 }

@@ -1,7 +1,7 @@
 // POST /api/enquiries
 // Persists a buyer enquiry, notifies the seller and sends a buyer receipt.
 
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { sendEmail } from '../../../lib/email';
 import { verifyTurnstileToken } from '../../../lib/turnstile';
 import { rateLimit, callerIp } from '../../../lib/ratelimit';
@@ -52,14 +52,16 @@ export async function POST(req) {
   const supabase = adminClient();
   if (!supabase) return NextResponse.json({ ok: false, error: 'no_db' }, { status: 503 });
 
-  const { data: listing } = await supabase
+  const { data: listing, error: readError } = await supabase
     .from('aircraft')
     .select(`id, title, status, user_id, dealer_id, dealer:dealers(id, name)`)
     .eq('id', aircraftId)
     .maybeSingle();
+  if (readError) return NextResponse.json({ok:false,error:'no_db'},{status:503});
   if (!listing) return NextResponse.json({ ok: false, error: 'listing_not_found' }, { status: 404 });
   if (listing.status !== 'active') return NextResponse.json({ ok: false, error: 'listing_not_available' }, { status: 410 });
 
+  if (!listing.user_id) return NextResponse.json({ok:false,error:'listing_not_available'},{status:410});
   const { data: enquiry, error: enquiryErr } = await supabase
     .from('enquiries')
     .insert({
@@ -74,47 +76,25 @@ export async function POST(req) {
     .select()
     .single();
   if (enquiryErr) {
-    console.error('[enquiries] insert failed', enquiryErr.message);
+    console.error('[enquiries] insert failed', enquiryErr.code);
     return NextResponse.json({ ok: false, error: 'db_insert_failed' }, { status: 500 });
   }
 
-  let sellerEmail = null;
-  let sellerUserId = null;
-  if (listing.user_id) {
-    sellerUserId = listing.user_id;
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('email')
-      .eq('id', listing.user_id)
-      .maybeSingle();
-    sellerEmail = profile?.email || null;
-  }
-
-  const aircraftTitle = listing.title || 'your listing';
-  if (sellerEmail) {
-    await sendEmail({
-      to: sellerEmail,
-      template: 'enquiry.seller',
-      replyTo: cleanEmail,
-      vars: { buyerName: cleanName, buyerEmail: cleanEmail, buyerPhone: cleanPhone, message: cleanMessage, aircraftTitle, aircraftId },
-    });
-  }
-
-  await sendEmail({
-    to: cleanEmail,
-    template: 'enquiry.buyer',
-    vars: { buyerName: cleanName, aircraftTitle, aircraftId },
+  // A stored enquiry is visible in the seller inbox. Do not make a buyer
+  // retry an accepted submission if a downstream email provider is slow.
+  after(async () => {
+    const aircraftTitle = listing.title || 'your listing';
+    await Promise.allSettled([
+      supabase.from('notifications').insert({
+        user_id:listing.user_id,type:'enquiry.received',title:'New enquiry on '+aircraftTitle,
+        body:'Open your dashboard to reply.',link:'/dashboard',
+      }),
+      sendEmail({to:cleanEmail,template:'enquiry.buyer',vars:{buyerName:cleanName,aircraftTitle,aircraftId}}),
+      supabase.from('profiles').select('email').eq('id',listing.user_id).maybeSingle().then(({data})=>
+        data?.email && sendEmail({to:data.email,template:'enquiry.seller',replyTo:cleanEmail,
+          vars:{buyerName:cleanName,buyerEmail:cleanEmail,buyerPhone:cleanPhone,message:cleanMessage,aircraftTitle,aircraftId}})),
+    ]);
   });
-
-  if (sellerUserId) {
-    await supabase.from('notifications').insert({
-      user_id: sellerUserId,
-      type: 'enquiry.received',
-      title: `New enquiry on ${aircraftTitle}`,
-      body: `${cleanName} <${cleanEmail}> — ${cleanMessage.slice(0, 120)}${cleanMessage.length > 120 ? '…' : ''}`,
-      link: '/dashboard',
-    });
-  }
 
   return NextResponse.json({ ok: true, id: enquiry.id });
 }

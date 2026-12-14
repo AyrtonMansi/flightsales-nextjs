@@ -359,9 +359,9 @@ a { color: inherit; text-decoration: none; }
    all-blue treatment, and reads distinctly more "brand" against the
    white nav. */
 .fs-nav-logo-tile {
-  width: 30px; height: 30px;
+  width: 32px; height: 32px;
   border-radius: 9px;
-  background: var(--fs-accent);
+  background: linear-gradient(145deg, #56baf0, #1687d4);
   display: inline-flex; align-items: center; justify-content: center;
   flex-shrink: 0;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.14);
@@ -370,8 +370,7 @@ a { color: inherit; text-decoration: none; }
 .fs-nav-logo-mark {
   color: #fff;
   flex-shrink: 0;
-  transform: rotate(45deg);   /* nose to upper-right → ascending / take-off */
-  transform-origin: center;
+  display: block;
 }
 /* Playful lift on hover — the tile banks like a wing, small reward for
    the interaction without being noisy. */
@@ -411,15 +410,12 @@ a { color: inherit; text-decoration: none; }
 }
 .fs-nav-btn-ghost { background: transparent; color: var(--fs-ink); }
 .fs-nav-btn-ghost:hover { background: var(--fs-bg-2); }
-/* Keep the brand sky-blue and use dark ink for accessible contrast. */
 .fs-nav-btn-primary {
-  background: var(--fs-accent) !important;
-  color: #102c3b !important;
-  transition: background 160ms ease, box-shadow 160ms ease;
+  background: var(--fs-ink);
+  color: var(--fs-white);
+  transition: box-shadow 160ms ease;
 }
 .fs-nav-btn-primary:hover {
-  background: var(--fs-accent-700) !important;
-  color: #102c3b !important;
   box-shadow: 0 0 0 3px var(--fs-accent-ring);
 }
 
@@ -557,6 +553,15 @@ a { color: inherit; text-decoration: none; }
   display: block;
 }
 
+/* Keep the desktop links and listing action inside the tablet gutters. */
+@media (min-width: 769px) and (max-width: 960px) {
+  .fs-nav-inner { gap: 8px; }
+  .fs-nav-link { padding-inline: 8px; }
+  .fs-nav-btn { padding-inline: 12px; }
+  .fs-nav-avatar-btn > span:last-child {
+    max-width: 52px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  }
+}
 @media (max-width: 768px) {
   .fs-nav-inner { height: 64px; }
   /* The desktop links + actions both fully hide on mobile — the drawer
@@ -1546,10 +1551,9 @@ html, body { overflow-x: hidden; max-width: 100%; }
   align-items: start;
   min-height: calc(100vh - 72px);
 }
-@media (max-width: 768px) {
+@media (max-width: 960px) {
   .fs-buy-shell { grid-template-columns: 1fr; gap: 0; }
   .fs-buy-sidebar { display: none; }
-  .fs-buy-sidebar.open { display: block; position: fixed; inset: 72px 0 0 0; z-index: 100; height: auto; background: var(--fs-white); }
 }
 .fs-buy-sidebar {
   position: sticky;
@@ -1557,6 +1561,7 @@ html, body { overflow-x: hidden; max-width: 100%; }
   align-self: start;
   max-height: calc(100vh - 96px);
   overflow-y: auto;
+  scroll-padding-top: 56px;
   scrollbar-width: thin;
   /* Reserve a stable gutter for the scrollbar so it never overlaps the
      filter content. scrollbar-gutter is the modern proper fix; we
@@ -1569,14 +1574,11 @@ html, body { overflow-x: hidden; max-width: 100%; }
      sheet supplies its own containment. */
   border-right: 1px solid var(--fs-line);
 }
-@media (max-width: 768px) {
-  .fs-buy-sidebar { border-right: none; }
-}
 .fs-buy-sidebar::-webkit-scrollbar { width: 6px; }
 .fs-buy-sidebar::-webkit-scrollbar-thumb { background: var(--fs-line); border-radius: 3px; }
 .fs-buy-sidebar::-webkit-scrollbar-thumb:hover { background: var(--fs-ink-4); }
 .fs-buy-sidebar-inner {
-  padding: 16px 0 32px;
+  padding: 0 0 32px;
   display: flex; flex-direction: column;
 }
 .fs-buy-main {
@@ -1615,29 +1617,47 @@ html, body { overflow-x: hidden; max-width: 100%; }
 
 /* In-main sticky search (inside content column) */
 .fs-buy-main-search {
-  display: flex; gap: 10px; align-items: center;
+  display: flex; align-items: center; gap: 20px;
   background: var(--fs-white);
-  padding: 8px 0 10px;
+  padding: 8px 0 20px;
   position: sticky; top: 72px; z-index: 40;
-  /* No border below — flows into the toolbar */
 }
-
-/* In-main toolbar — sits directly under search, one combined header strip */
-.fs-buy-main-toolbar {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 12px 0 14px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--fs-line);
-  flex-wrap: wrap; gap: 12px;
+.fs-buy-search-input-wrap {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  padding: 4px 4px 4px 15px;
+  border: 1px solid var(--fs-line-2);
+  border-radius: 12px;
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
+.fs-buy-search-input-wrap:focus-within {
+  border-color: var(--fs-accent);
+  box-shadow: 0 0 0 3px var(--fs-accent-ring);
+}
+.fs-buy-search-icon { flex-shrink: 0; color: var(--fs-accent-700); }
+.fs-search-inline-input {
+  flex: 1; min-width: 0;
+  padding: 10px 0; border: 0; background: transparent;
+  font: 400 15px/1.3 var(--fs-font); color: var(--fs-ink);
+}
+.fs-search-inline-input:focus { outline: none; }
+.fs-buy-search-clear, .fs-buy-submit {
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0; min-height: 42px; border: 0; border-radius: 8px;
+  cursor: pointer;
+}
+.fs-buy-search-clear { width: 40px; background: transparent; color: var(--fs-ink-3); }
+.fs-buy-search-clear:hover { background: var(--fs-bg-2); color: var(--fs-ink); }
+.fs-buy-submit {
+  gap: 7px; padding: 0 18px; background: var(--fs-ink); color: var(--fs-white);
+  font: 600 14px var(--fs-font);
+}
+.fs-buy-submit:hover { background: var(--fs-ink-2); }
+.fs-buy-submit svg { display: none; }
+.fs-buy-main-search .fs-sort-select { min-height: 44px; }
+.fs-buy-main-search :is(button, select):focus-visible { outline: 2px solid var(--fs-accent); outline-offset: 2px; }
 
-/* Active filter chips — removable pill summary of every applied filter,
-   rendered between the search bar and the results toolbar. This is the
-   thing that was completely missing before: a user who'd ticked five
-   boxes in a scrolled-away sidebar had no visual trace of what they'd
-   applied outside that rail. Filter pills are neutral (bg-2 fill);
-   "Clear all" is deliberately styled as a plain text action so it
-   doesn't compete visually with the removable filters themselves. */
+/* Individual filters remain removable, including the parsed model text. */
+.fs-chip-more { display: none; }
 .fs-chips {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
   padding: 2px 0 16px;
@@ -1689,48 +1709,8 @@ html, body { overflow-x: hidden; max-width: 100%; }
   background: var(--fs-white); padding: 14px 0;
   border-bottom: 1px solid var(--fs-line);
 }
-.fs-buy-search-input-wrap {
-  position: relative; flex: 1; min-width: 240px;
-  display: flex; align-items: center;
-}
-.fs-buy-search-icon {
-  position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
-  color: var(--fs-ink-3); pointer-events: none; display: flex;
-  transition: color 0.15s ease;
-}
-.fs-buy-search-input-wrap:focus-within .fs-buy-search-icon { color: var(--fs-accent); }
-.fs-buy-search-hint {
-  position: absolute; right: 14px; top: 50%; transform: translateY(-50%);
-  font-size: 11.5px; color: var(--fs-ink-4); font-weight: 600;
-  letter-spacing: 0.04em; padding: 3px 8px;
-  border: 1px solid var(--fs-line); border-radius: 4px;
-  background: var(--fs-bg-2); pointer-events: none;
-}
-/* On phones, the "↵ Search" hint takes ~80px the placeholder needs to
-   render its rotating example. Hide the hint and reclaim that room so
-   "Low-hours Robinson R44" stops getting clipped to "Low-hours Robin…" */
-@media (max-width: 480px) {
-  .fs-buy-search-hint { display: none; }
-  .fs-buy-search-input-wrap .fs-search-inline-input { padding-right: 16px; }
-}
-.fs-buy-search-input-wrap .fs-search-inline-input {
-  padding: 14px 80px 14px 44px;
-  font-size: 15px; font-weight: 500;
-}
 .fs-search-page-inner {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-}
-.fs-search-inline-input {
-  flex: 1; min-width: 220px; padding: 12px 16px 12px 40px;
-  border: 1px solid var(--fs-line); border-radius: var(--fs-radius);
-  font-size: 14.5px; font-family: var(--fs-font); outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  background: var(--fs-white);
-  font-weight: 500; letter-spacing: -0.01em;
-}
-.fs-search-inline-input:focus {
-  border-color: var(--fs-accent);
-  box-shadow: 0 0 0 3px var(--fs-accent-ring);
 }
 .fs-filter-chip {
   display: flex; align-items: center; gap: 6px;
@@ -1749,17 +1729,11 @@ html, body { overflow-x: hidden; max-width: 100%; }
   padding-bottom: 16px; border-bottom: 1px solid var(--fs-line);
 }
 .fs-results-count {
-  font-size: 14px; color: var(--fs-ink-2); font-weight: 500;
-  letter-spacing: -0.005em;
-  display: flex; align-items: baseline;
+  font-size: 14px; color: var(--fs-ink-3); font-weight: 500;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.fs-results-sort {
-  display: flex; align-items: center; gap: 8px;
-}
-.fs-results-sort-label {
-  font-size: 12px; color: var(--fs-ink-3); font-weight: 500;
-  text-transform: uppercase; letter-spacing: 0.04em;
-}
+.fs-results-sort { display: flex; align-items: center; gap: 8px; }
+.fs-results-sort-label { font-size: 13px; color: var(--fs-ink-3); }
 .fs-sort-select {
   padding: 8px 30px 8px 14px;
   border: 1px solid var(--fs-line);
@@ -1815,17 +1789,6 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .fs-sidebar-check-cat { opacity: 0.75; }
 
 /* Search clear button — sits in input on right when query present */
-.fs-buy-search-clear {
-  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
-  width: 24px; height: 24px; border-radius: 50%;
-  background: var(--fs-bg-2); border: none;
-  color: var(--fs-ink-3); cursor: pointer;
-  display: flex; align-items: center; justify-content: center;
-  transition: background 0.12s, color 0.12s;
-}
-.fs-buy-search-clear:hover {
-  background: var(--fs-line); color: var(--fs-ink);
-}
 .fs-sidebar-title {
   font-family: var(--fs-font);
   font-size: 16px; font-weight: 700; color: var(--fs-ink);
@@ -2016,15 +1979,7 @@ html, body { overflow-x: hidden; max-width: 100%; }
   text-decoration: none; letter-spacing: -0.005em;
 }
 .fs-sidebar-help-link:hover { text-decoration: underline; }
-.fs-mobile-filter-btn {
-  display: none; padding: 10px 18px; background: var(--fs-ink);
-  color: white; border: none; border-radius: var(--fs-radius-pill);
-  font-size: 14px; font-weight: 600; cursor: pointer; font-family: var(--fs-font);
-  letter-spacing: -0.01em;
-}
-@media (max-width: 768px) {
-  .fs-mobile-filter-btn { display: flex; align-items: center; gap: 6px; }
-}
+.fs-mobile-filter-btn { display: none; }
 
 /* MODAL — Uber */
 .fs-modal-overlay {
@@ -3095,7 +3050,7 @@ html, body { overflow-x: hidden; max-width: 100%; }
   min-width: 0;
   border: 0;
   background: transparent;
-  font: 500 15px/1.2 inherit;
+  font-family: inherit; font-size: 16px; font-weight: 500; line-height: 1.2;
   color: var(--fs-ink, #0a0a0a);
   outline: none;
 }
@@ -3616,8 +3571,6 @@ html, body { overflow-x: hidden; max-width: 100%; }
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;
   }
-  /* No illustration on mobile/tablet — center the search column so it
-     doesn't sit awkwardly left-aligned with empty space on the right. */
   .fs-hero-v3-left .fs-h-stackform { margin-left: auto; margin-right: auto; }
 }
 @media (max-width: 480px) {
@@ -3643,22 +3596,24 @@ html, body { overflow-x: hidden; max-width: 100%; }
   line-height: 1.5;
 }
 
-/* Right column illustration — a stylised aircraft scene rendered as an
-   inline SVG. Hidden on mobile so the search card stays priority. */
-.fs-hero-v3-right {
-  display: flex;
-  justify-content: center;
-  align-items: stretch;
-}
-.fs-hero-illust {
-  width: 100%;
-  max-width: 540px;
-  aspect-ratio: 1 / 1;
-  height: auto;
+/* Match the right edge of the navigation and category grid on desktop. */
+.fs-hero-v3-right { display: grid; place-items: center end; align-self: center; }
+.fs-hero-photo {
   display: block;
+  width: min(100%, 540px);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 26px;
 }
 @media (max-width: 960px) {
-  .fs-hero-v3-right { display: none; }
+  .fs-hero-v3-right { margin-top: 8px; justify-items: center; }
+  .fs-hero-photo {
+    max-width: 500px;
+    aspect-ratio: 1.84;
+    object-position: center 42%;
+    border-radius: 18px;
+  }
 }
 
 /* Hero card override — left-align in v3 (was centred via flex-end in v2);

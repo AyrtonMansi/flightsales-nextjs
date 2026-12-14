@@ -74,7 +74,7 @@ export default function BulkImportTab({ user }) {
 
   // ── Preview grid handlers ───────────────────────────────────────────
   const updateRow = (id, patch) => {
-    setRows((prev) => prev.map((r) => r._id === id ? { ...r, ...patch } : r));
+    setRows((prev) => prev.map((r) => r._id === id ? { ...r, ...patch, ...((patch.manufacturer || patch.model) ? { model_slug: null } : {}) } : r));
   };
   const toggleSelected = (id) => {
     setRows((prev) => prev.map((r) => r._id === id ? { ...r, _selected: !r._selected } : r));
@@ -92,7 +92,7 @@ export default function BulkImportTab({ user }) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          listings: selected.map(({ _id, _selected, _flags, _ai, _matchedFamily, model_slug, ...rest }) => rest),
+          listings: selected.map(({ _id, _selected, _flags, _ai, _matchedFamily, ...rest }) => rest),
         }),
       });
       const j = await r.json();

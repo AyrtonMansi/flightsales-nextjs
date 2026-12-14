@@ -9,13 +9,29 @@ const scriptSrc = [
   'https://challenges.cloudflare.com',
 ].join(' ');
 
+// Browser error reports go straight to Sentry's ingest host when a DSN is
+// configured; without this entry the policy below would silently drop them.
+let sentryOrigin = null;
+try {
+  if (process.env.NEXT_PUBLIC_SENTRY_DSN) sentryOrigin = new URL(process.env.NEXT_PUBLIC_SENTRY_DSN).origin;
+} catch { /* malformed DSN: leave reporting blocked rather than widen the policy */ }
+
+const connectSrc = [
+  "'self'",
+  'https://*.supabase.co',
+  'wss://*.supabase.co',
+  'https://plausible.io',
+  'https://challenges.cloudflare.com',
+  ...(sentryOrigin ? [sentryOrigin] : []),
+].join(' ');
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src ${scriptSrc}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: https: blob:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://plausible.io https://challenges.cloudflare.com",
+  `connect-src ${connectSrc}`,
   "frame-src https://challenges.cloudflare.com",
   "object-src 'none'",
   "frame-ancestors 'none'",
@@ -38,7 +54,6 @@ const nextConfig = {
       { protocol: 'https', hostname: '**.supabase.co' },
       { protocol: 'https', hostname: '**.supabase.in' },
       { protocol: 'https', hostname: 'images.unsplash.com' },
-      { protocol: 'https', hostname: 'ui-avatars.com' },
     ],
   },
   async headers() {

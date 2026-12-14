@@ -160,12 +160,12 @@ export default function ListingDetailDrawer({
               <button
                 type="button"
                 className="fs-drawer-btn fs-drawer-btn-feature"
-                onClick={() => onToggleFeatured(!featured)}
+                disabled={status !== 'active'} onClick={() => onToggleFeatured(!featured)}
                 title={featured ? 'Unfeature' : 'Feature'}
               >
                 {featured ? 'Unfeature' : 'Feature'}
               </button>
-              {status !== 'active' && (
+              {status === 'pending' && (
                 <button
                   type="button"
                   className="fs-drawer-btn fs-drawer-btn-primary"
@@ -182,11 +182,9 @@ export default function ListingDetailDrawer({
               <button
                 type="button"
                 className="fs-drawer-btn fs-drawer-btn-secondary"
-                onClick={onMarkSold}
+                disabled={status !== 'active'} onClick={onMarkSold}
               >Mark sold</button>
-              {/* Hide reject button when the listing is already in
-                  the "sent back" state (pending + rejection_reason set). */}
-              {!(status === 'pending' && listing?.rejection_reason) && (
+              {status === 'pending' && (
                 <button
                   type="button"
                   className="fs-drawer-btn fs-drawer-btn-destructive"

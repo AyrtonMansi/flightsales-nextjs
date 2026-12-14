@@ -1,20 +1,19 @@
-import PageShell from '@/components/PageShell';
+import NewsPage from '@/components/pages/NewsPage';
+import { fetchNews } from '@/lib/server/listings';
 
-const SITE = 'https://flightsales.com.au';
+export const revalidate = 300;
 
 export const metadata = {
-  title: 'Aviation news | FlightSales',
-  description: 'Latest news from the Australian aviation marketplace.',
-  alternates: { canonical: `${SITE}/news` },
+  title: 'Aviation news',
+  description: 'News and buying guides from the Australian aircraft market.',
+  alternates: { canonical: '/news' },
   openGraph: {
     title: 'Aviation news | FlightSales',
-    description: 'Latest news from the Australian aviation marketplace.',
-    url: `${SITE}/news`,
-    siteName: 'FlightSales',
-    type: 'website',
+    description: 'News and buying guides from the Australian aircraft market.',
+    url: '/news',
   },
 };
 
-export default function Page() {
-  return <PageShell initialPage="news" />;
+export default async function Page() {
+  return <NewsPage initialArticles={await fetchNews(50)} />;
 }

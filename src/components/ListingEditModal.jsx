@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
-import { updateListing } from '../lib/hooks';
+import { processImages } from '../lib/imageProcessing';
+import { updateListing, uploadImage } from '../lib/hooks';
 import { showToast } from '../lib/toast';
 import { useDialog } from '../lib/useDialog';
 
@@ -33,6 +34,7 @@ export default function ListingEditModal({ listing, onClose, onSaved }) {
     for (const f of FIELDS) base[f.key] = listing?.[f.key] ?? '';
     return base;
   });
+  const [photos, setPhotos] = useState([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
 
@@ -46,6 +48,12 @@ export default function ListingEditModal({ listing, onClose, onSaved }) {
       for (const f of FIELDS) {
         const v = form[f.key];
         patch[f.key] = f.type === 'number' && v !== '' ? Number(v) : (v || null);
+      }
+      if (listing.specs?.photos_pending) {
+        const images = [];
+        for (const file of await processImages(photos)) images.push(await uploadImage(file, listing.id));
+        patch.images = images;
+        patch.specs = { ...listing.specs, photos_pending: false };
       }
       await updateListing(listing.id, patch);
       showToast('Listing updated');
@@ -80,6 +88,9 @@ export default function ListingEditModal({ listing, onClose, onSaved }) {
         </p>
 
         <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {listing.specs?.photos_pending && <label>Choose photos to finish submission
+            <input type="file" accept="image/*,.heic,.heif" required multiple onChange={e=>setPhotos([...e.target.files])} />
+          </label>}
           {FIELDS.map(f => (
             <label key={f.key} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span className="fs-form-label">{f.label}</span>
@@ -94,6 +105,9 @@ export default function ListingEditModal({ listing, onClose, onSaved }) {
                 <input
                   className="fs-form-input"
                   type={f.type}
+                  min={f.type === 'number' ? 0 : undefined}
+                  step={['ttaf','eng_hours'].includes(f.key) ? 'any' : undefined}
+                  required={['title','price','ttaf','city'].includes(f.key)}
                   value={form[f.key]}
                   onChange={(e) => set(f.key, e.target.value)}
                 />

@@ -1,13 +1,11 @@
 // Dynamic Open Graph image endpoint.
 // Used by listing share previews when the listing has no real photo (or
 // when we want a branded card regardless). Renders a 1200x630 image at
-// the edge using @vercel/og.
+// Next's built-in ImageResponse (no separate @vercel/og dependency).
 //
 // Usage: /api/og?title=2024+Cessna+172&price=345000&location=Tyabb%2C+VIC
 
-import { ImageResponse } from '@vercel/og';
-
-export const runtime = 'edge';
+import { ImageResponse } from 'next/og';
 
 const FALLBACK_TITLE = 'FlightSales';
 const FALLBACK_TAGLINE = "Australia's marketplace for aircraft.";
@@ -80,7 +78,7 @@ export async function GET(request) {
           }}
         >
           <div>flightsales.com.au</div>
-          <div>Verified marketplace</div>
+          <div>Australia's aircraft marketplace</div>
         </div>
       </div>
     ),

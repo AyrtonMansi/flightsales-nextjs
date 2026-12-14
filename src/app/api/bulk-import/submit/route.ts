@@ -14,6 +14,7 @@ import { getBearerUser } from '../../../../lib/serverAuth';
 export const runtime = 'nodejs';
 
 interface PreviewInput {
+  model_slug?: string;
   title?: string;
   price?: number;
   manufacturer?: string;
@@ -33,6 +34,9 @@ interface PreviewInput {
 }
 
 interface DbRow {
+  model_slug?: string | null;
+  dealer_id?: string | null;
+  specs?: { catalogue_slug: string | null };
   title: string | null;
   price: number | null;
   manufacturer: string | null;
@@ -54,7 +58,7 @@ interface DbRow {
 }
 
 interface RowResult { index: number; ok: boolean; error?: string; id?: string; }
-interface AuthContext { user: User; profile: unknown; adminC: SupabaseClient; }
+interface AuthContext { user: User; profile: {dealer_id: string | null}; adminC: SupabaseClient; }
 
 const REQUIRED: (keyof DbRow)[] = ['title', 'price', 'manufacturer', 'model', 'year', 'category', 'condition', 'state', 'city'];
 
@@ -69,10 +73,11 @@ async function authoriseDealer(req: NextRequest): Promise<AuthContext | null> {
   const adminC = createClient(url, service, { auth: { persistSession: false } });
   const { data: profile } = await adminC
     .from('profiles')
-    .select('id, role, is_dealer')
+    .select('id, role, is_dealer, suspended_at, dealer_id, account_type, abn_verified_at')
     .eq('id', user.id)
     .maybeSingle();
-  if (!profile) return null;
+  // The service role bypasses the database's own suspension check, so apply it here.
+  if (!profile || profile.suspended_at || (profile.account_type === 'business' && !profile.abn_verified_at && profile.role !== 'admin')) return null;
   if (profile.role === 'admin' || profile.role === 'dealer' || profile.is_dealer) {
     return { user, profile, adminC };
   }
@@ -87,7 +92,7 @@ function shapeRow(input: PreviewInput, userId: string): { row: DbRow | null; err
     || null;
   const price = Number.isFinite(input.price) ? Math.round(input.price as number) : null;
   const year  = Number.isFinite(input.year)  ? Math.round(input.year as number)  : null;
-  const ttaf  = Number.isFinite(input.ttaf)  ? Math.round(input.ttaf as number)  : 0;
+  const ttaf  = Number.isFinite(input.ttaf)  ? input.ttaf as number  : 0;
 
   const row: DbRow = {
     title,
@@ -100,8 +105,8 @@ function shapeRow(input: PreviewInput, userId: string): { row: DbRow | null; err
     state:        input.state        || null,
     city:         input.city         || null,
     ttaf,
-    eng_hours:    Number.isFinite(input.eng_hours) ? Math.round(input.eng_hours as number) : null,
-    eng_tbo:      Number.isFinite(input.eng_tbo)   ? Math.round(input.eng_tbo as number)   : null,
+    eng_hours:    Number.isFinite(input.eng_hours) ? input.eng_hours as number : null,
+    eng_tbo:      Number.isFinite(input.eng_tbo)   ? input.eng_tbo as number   : null,
     avionics:     input.avionics    || null,
     rego:         input.rego        || null,
     description:  input.description || null,
@@ -110,6 +115,8 @@ function shapeRow(input: PreviewInput, userId: string): { row: DbRow | null; err
     user_id:      userId,
   };
 
+  if ([row.ttaf, row.eng_hours, row.eng_tbo, row.price].some(n => n != null && n < 0))
+    return {row:null, error:'invalid_number'};
   for (const k of REQUIRED) {
     if (row[k] == null || row[k] === '') {
       return { row: null, error: `missing_${k}` };
@@ -155,7 +162,20 @@ export async function POST(req: NextRequest) {
   // Single batch insert — keeps it one round-trip. RLS would normally
   // run, but we use the service-role client so the insert isn't blocked
   // by per-row policies (the auth gate above already verified dealer role).
-  const rows = toInsert.map((x) => x.row);
+  const slugs = [...new Set(toInsert.map(x => incoming[x._resultIdx].model_slug)
+    .filter((s): s is string => typeof s === 'string' && /^[a-z0-9-]{1,120}$/.test(s)))];
+  const known = new Set<string>();
+  for (let i = 0; i < slugs.length; i += 40) {
+    const { data, error } = await auth.adminC.from('aircraft_models').select('slug').in('slug', slugs.slice(i, i + 40));
+    if (error) return NextResponse.json({ok:false,error:'catalogue_unavailable'}, {status:503});
+    data.forEach(r => known.add(r.slug));
+  }
+  const rows = toInsert.map(({row, _resultIdx}) => {
+    const slug = incoming[_resultIdx].model_slug;
+    return { ...row, dealer_id: auth.profile.dealer_id,
+      model_slug: slug && known.has(slug) ? slug : null,
+      specs: {catalogue_slug: slug && slugs.includes(slug) ? slug : null} };
+  });
   const { data, error } = await auth.adminC
     .from('aircraft')
     .insert(rows)

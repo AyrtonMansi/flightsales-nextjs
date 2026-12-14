@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { confirmationUrl } from '../accountPaths';
 import { supabase } from '../supabase';
 import { isSupabaseConfigured } from './_shared';
 
@@ -42,14 +43,14 @@ export function useAuth() {
     return () => subscription.unsubscribe();
   }, []);
 
-  const signUp = async (email, password, metadata = {}) => {
+  const signUp = async (email, password, metadata = {}, next) => {
     assertConfigured('Authentication');
     // Anchor the confirmation link to the live origin. Without this Supabase
     // falls back to the project's Site URL, which has previously been wrong in
     // production (left as localhost or a stale Vercel preview), bouncing every
     // new user to a broken page.
     const emailRedirectTo =
-      typeof window !== 'undefined' ? `${window.location.origin}/auth/callback?next=/dashboard` : undefined;
+      typeof window !== 'undefined' ? confirmationUrl(window.location.origin, next) : undefined;
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
@@ -66,11 +67,11 @@ export function useAuth() {
     return data;
   };
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (next) => {
     assertConfigured('Authentication');
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback?next=/dashboard` }
+      options: { redirectTo: confirmationUrl(window.location.origin, next) }
     });
     if (error) throw error;
     return data;

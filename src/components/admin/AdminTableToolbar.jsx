@@ -35,7 +35,7 @@ export default function AdminTableToolbar({
         />
         <span className="fs-admin-result-count">
           <strong>{filteredCount.toLocaleString()}</strong>
-          {filteredCount !== totalCount && (
+          {totalCount != null && filteredCount !== totalCount && (
             <span> of {totalCount.toLocaleString()}</span>
           )}
         </span>

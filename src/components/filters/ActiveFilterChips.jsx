@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { getActiveFilterChips } from '../../lib/activeFilterChips';
 
 // Removable-pill summary of every active filter, rendered in the main
@@ -13,6 +14,7 @@ import { getActiveFilterChips } from '../../lib/activeFilterChips';
 // fields including the auth-gated advanced sections, so nothing that can
 // be filtered is invisible here.
 export default function ActiveFilterChips({ state, dispatch, onClearAll }) {
+  const [expanded, setExpanded] = useState(false);
   const chips = getActiveFilterChips(state);
   if (chips.length === 0) return null;
 
@@ -21,9 +23,9 @@ export default function ActiveFilterChips({ state, dispatch, onClearAll }) {
     // themselves — an explicit role="listitem" on a <button> would
     // override its implicit button role, so screen readers would announce
     // "list item" instead of "button" for something that's clickable.
-    <ul className="fs-chips" aria-label="Active filters">
+    <ul className="fs-chips" aria-label="Active filters" data-expanded={expanded}>
       {chips.map((chip) => (
-        <li key={chip.id}>
+        <li key={chip.id} className="fs-chip-item">
           <button
             type="button"
             className="fs-chip"
@@ -39,6 +41,13 @@ export default function ActiveFilterChips({ state, dispatch, onClearAll }) {
           </button>
         </li>
       ))}
+      {chips.length > 3 && (
+        <li className="fs-chip-more">
+          <button type="button" className="fs-chip" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {expanded ? 'Show fewer' : '+' + (chips.length - 2) + ' more'}
+          </button>
+        </li>
+      )}
       {chips.length > 1 && (
         <li>
           <button type="button" className="fs-chip fs-chip-clear-all" onClick={onClearAll}>

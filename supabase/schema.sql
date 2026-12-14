@@ -83,26 +83,6 @@ CREATE INDEX IF NOT EXISTS idx_aircraft_user ON aircraft(user_id);
 -- also serves the sort without a separate pass.
 CREATE INDEX IF NOT EXISTS idx_aircraft_status_created ON aircraft(status, created_at DESC);
 
--- expires_at is scanned in full by the daily expire-listings cron
--- (.lte('expires_at', ...) / .gt('expires_at', ...)) with no index today.
-CREATE INDEX IF NOT EXISTS idx_aircraft_expires_at ON aircraft(expires_at);
-
--- Parallel FK from aircraft.user_id to profiles.id so PostgREST can embed
--- the seller's profile fields (incl. abn_verified_at) into listing
--- selects. Logically redundant with the existing aircraft.user_id ->
--- auth.users.id FK because profiles.id = auth.users.id, but PostgREST
--- needs the direct FK on the *embedded* table to wire the relationship.
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'aircraft_user_id_profiles_fkey'
-  ) THEN
-    ALTER TABLE aircraft
-      ADD CONSTRAINT aircraft_user_id_profiles_fkey
-      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE SET NULL;
-  END IF;
-END $$;
-
 -- ============================================
 -- ENQUIRIES TABLE
 -- ============================================
@@ -143,6 +123,22 @@ CREATE TABLE IF NOT EXISTS profiles (
 -- Migration for existing deployments: add the column if it's missing.
 ALTER TABLE profiles ADD COLUMN IF NOT EXISTS role TEXT DEFAULT 'private'
   CHECK (role IN ('private', 'dealer', 'admin'));
+
+-- Parallel FK from aircraft.user_id to profiles.id so PostgREST can embed
+-- the seller's profile fields (incl. abn_verified_at) into listing
+-- selects. Logically redundant with the existing aircraft.user_id ->
+-- auth.users.id FK because profiles.id = auth.users.id, but PostgREST
+-- needs the direct FK on the *embedded* table to wire the relationship.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'aircraft_user_id_profiles_fkey'
+  ) THEN
+    ALTER TABLE aircraft
+      ADD CONSTRAINT aircraft_user_id_profiles_fkey
+      FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE SET NULL;
+  END IF;
+END $$;
 
 -- ============================================
 -- AIRCRAFT — advanced filter columns (additive)
@@ -278,39 +274,6 @@ CREATE INDEX IF NOT EXISTS idx_email_log_recent ON email_log(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_email_log_failed ON email_log(status, created_at DESC) WHERE status = 'failed';
 
 -- ============================================
--- RPC: admin_users_with_listings_count
--- Server-side aggregation replaces the client-side N+1 in useAdminUsers.
--- ============================================
-CREATE OR REPLACE FUNCTION admin_users_with_listings_count()
-RETURNS TABLE (
-  id UUID,
-  email TEXT,
-  full_name TEXT,
-  role TEXT,
-  is_dealer BOOLEAN,
-  suspended_at TIMESTAMP WITH TIME ZONE,
-  listings_count BIGINT,
-  created_at TIMESTAMP WITH TIME ZONE
-)
-LANGUAGE SQL
-SECURITY DEFINER
-AS $$
-  SELECT
-    p.id, p.email, p.full_name, p.role, p.is_dealer, p.suspended_at,
-    COALESCE(c.cnt, 0) AS listings_count,
-    p.created_at
-  FROM profiles p
-  LEFT JOIN (
-    SELECT user_id, COUNT(*) AS cnt
-    FROM aircraft
-    WHERE user_id IS NOT NULL
-    GROUP BY user_id
-  ) c ON c.user_id = p.id
-  ORDER BY p.created_at DESC;
-$$;
-
-
--- ============================================
 -- SAVED/WATCHLIST TABLE
 -- ============================================
 CREATE TABLE IF NOT EXISTS saved_aircraft (
@@ -386,13 +349,9 @@ CREATE POLICY "Dealers are viewable by everyone"
   TO anon, authenticated
   USING (true);
 
--- Enquiries
+-- Enquiries. No INSERT policy: rows are written by /api/enquiries and
+-- /api/contact with the service role, after rate limiting and bot checks.
 ALTER TABLE enquiries ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Anyone can create enquiries"
-  ON enquiries FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
 
 CREATE POLICY "Aircraft owners can view their enquiries"
   ON enquiries FOR SELECT
@@ -448,7 +407,7 @@ CREATE POLICY "Published news is viewable by everyone"
   ON news_articles FOR SELECT
   USING (published = true);
 
--- CASA cache: Anyone can read
+-- CASA cache: anyone can read; only the server (service role) writes.
 ALTER TABLE casa_cache ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "CASA cache is viewable by everyone"
@@ -456,10 +415,6 @@ CREATE POLICY "CASA cache is viewable by everyone"
   TO anon, authenticated
   USING (true);
 
-CREATE POLICY "Service role can insert CASA cache"
-  ON casa_cache FOR INSERT
-  TO authenticated
-  WITH CHECK (true);
 
 -- ============================================
 -- FUNCTIONS & TRIGGERS
@@ -555,6 +510,10 @@ ALTER TABLE aircraft ADD COLUMN IF NOT EXISTS view_count INTEGER DEFAULT 0;
 ALTER TABLE aircraft ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE
   DEFAULT (NOW() + INTERVAL '60 days');
 ALTER TABLE aircraft ADD COLUMN IF NOT EXISTS renewal_reminder_sent_at TIMESTAMP WITH TIME ZONE;
+
+-- expires_at is scanned in full by the daily expire-listings cron
+-- (.lte('expires_at', ...) / .gt('expires_at', ...)) with no index today.
+CREATE INDEX IF NOT EXISTS idx_aircraft_expires_at ON aircraft(expires_at);
 
 -- Admin flag — has the user enrolled an MFA factor with Supabase yet?
 -- The check still runs against auth.mfa_factors at request time but this
@@ -890,14 +849,18 @@ CREATE INDEX IF NOT EXISTS idx_affiliate_leads_user      ON affiliate_leads(user
 ALTER TABLE affiliates       ENABLE ROW LEVEL SECURITY;
 ALTER TABLE affiliate_leads  ENABLE ROW LEVEL SECURITY;
 
--- RLS: anyone can READ active affiliates (the user-facing /partners page +
--- listing-detail CTAs); only admins write. Lead inserts go through the
--- /api/affiliate-leads route with service role, so RLS doesn't need to
--- gate inserts here — keeping it locked is the safe default.
-DROP POLICY IF EXISTS "Active affiliates are publicly readable" ON affiliates;
-CREATE POLICY "Active affiliates are publicly readable"
-  ON affiliates FOR SELECT
-  USING (status = 'active');
+-- The public never reads this table directly — it holds partner API keys and
+-- webhook secrets. The /partners page and listing CTAs read the
+-- column-limited affiliates_public view below. Lead inserts go through
+-- /api/affiliate-leads with the service role.
+DROP VIEW IF EXISTS affiliates_public;
+CREATE VIEW affiliates_public AS
+  SELECT id, slug, name, type, logo_url, website_url, description, cta_text,
+         min_listing_price, max_listing_price, categories, states, display_priority
+    FROM affiliates
+   WHERE status = 'active';
+GRANT SELECT ON affiliates_public TO anon, authenticated;
+REVOKE SELECT ON affiliates FROM anon;
 
 DROP POLICY IF EXISTS "Admins manage affiliates" ON affiliates;
 CREATE POLICY "Admins manage affiliates"
@@ -1139,3 +1102,1092 @@ CREATE POLICY "Owners can delete aircraft images"
 ALTER TABLE aircraft ADD COLUMN IF NOT EXISTS country TEXT DEFAULT 'AU';
 UPDATE aircraft SET country = 'AU' WHERE country IS NULL;
 CREATE INDEX IF NOT EXISTS idx_aircraft_country ON aircraft(country);
+
+-- ============================================================
+-- 6) Enquiry status pipeline (migration 2026_08_20). The seller dashboard
+--    and the admin lead board use a wider status vocabulary than the
+--    original table definition allowed.
+-- ============================================================
+ALTER TABLE enquiries DROP CONSTRAINT IF EXISTS enquiries_status_check;
+ALTER TABLE enquiries ADD CONSTRAINT enquiries_status_check
+  CHECK (status IN (
+    'new', 'read', 'replied', 'spam', 'archived',
+    'contacted', 'negotiating', 'sold',
+    'qualified', 'assigned', 'converted', 'lost'
+  ));
+
+-- ============================================================
+-- 7) Atomic view counter (migration 2026_08_20). Called by /api/views with
+--    the service role only.
+-- ============================================================
+CREATE OR REPLACE FUNCTION increment_view_count(aircraft_id UUID)
+RETURNS void
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  UPDATE aircraft
+     SET view_count = COALESCE(view_count, 0) + 1
+   WHERE id = aircraft_id;
+$$;
+REVOKE EXECUTE ON FUNCTION increment_view_count(UUID) FROM PUBLIC, anon, authenticated;
+
+-- ============================================================
+-- 8) Security hardening (migration 2026_12_09_security_hardening.sql).
+--    This block is the authoritative definition of who may read and write
+--    profiles, aircraft, enquiries and news. It resets the policy sets on
+--    those tables, so anything declared for them earlier in this file is
+--    superseded here. Keep it identical to the migration.
+-- ============================================================
+
+-- ---------------------------------------------------------------------------
+-- 0. Columns this migration relies on. All already exist on an up-to-date
+--    database; the IF NOT EXISTS guards make the file safe on an older one.
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS suspension_reason TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS account_type TEXT DEFAULT 'private';
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS pending_dealer BOOLEAN DEFAULT FALSE;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS abn_verified_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.aircraft ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+ALTER TABLE public.aircraft ADD COLUMN IF NOT EXISTS view_count INTEGER DEFAULT 0;
+ALTER TABLE public.aircraft ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP WITH TIME ZONE
+  DEFAULT (NOW() + INTERVAL '60 days');
+ALTER TABLE public.aircraft ADD COLUMN IF NOT EXISTS renewal_reminder_sent_at TIMESTAMP WITH TIME ZONE;
+
+-- Denormalised "seller's ABN has been checked" flag. Maintained by the
+-- triggers below; never writable from the browser.
+ALTER TABLE public.aircraft ADD COLUMN IF NOT EXISTS seller_abn_verified BOOLEAN NOT NULL DEFAULT false;
+
+-- ---------------------------------------------------------------------------
+-- 1. Caller identity helpers
+-- ---------------------------------------------------------------------------
+
+-- The role claim PostgREST attached to this request: 'anon', 'authenticated',
+-- 'service_role', or '' when the statement did not come through the API
+-- (SQL editor, migrations, the auth service's own triggers, pg_cron).
+CREATE OR REPLACE FUNCTION public.fs_api_role()
+RETURNS text
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+  SELECT COALESCE(
+    NULLIF(current_setting('request.jwt.claim.role', true), ''),
+    NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role',
+    ''
+  );
+$$;
+
+-- Privileged = the service-role key, or a connection that is not the API at
+-- all. `authenticator` is the role PostgREST logs in as, so an API request
+-- that somehow arrives without a role claim is treated as unprivileged.
+CREATE OR REPLACE FUNCTION public.fs_is_privileged()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+  SELECT public.fs_api_role() = 'service_role'
+      OR (public.fs_api_role() = '' AND session_user <> 'authenticator');
+$$;
+
+-- "Is the signed-in user an active admin?" SECURITY DEFINER so RLS policies
+-- on profiles can call it without recursing into themselves.
+CREATE OR REPLACE FUNCTION public.fs_is_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.profiles p
+     WHERE p.id = (SELECT auth.uid())
+       AND p.role = 'admin'
+       AND p.suspended_at IS NULL
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.fs_api_role()      FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.fs_is_privileged() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.fs_is_admin()      FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fs_api_role()      TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fs_is_privileged() TO anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fs_is_admin()      TO anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 2. Remove the user-enumeration RPC
+-- ---------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.admin_users_with_listings_count();
+
+-- ---------------------------------------------------------------------------
+-- 3. profiles
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+
+-- Reset the policy set so the live database cannot carry a permissive policy
+-- that is not in this repository.
+DO $$
+DECLARE pol record;
+BEGIN
+  FOR pol IN
+    SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.profiles', pol.policyname);
+  END LOOP;
+END $$;
+
+CREATE POLICY "Users can view own profile"
+  ON public.profiles FOR SELECT TO authenticated
+  USING (id = (SELECT auth.uid()));
+
+CREATE POLICY "Admins can view all profiles"
+  ON public.profiles FOR SELECT TO authenticated
+  USING (public.fs_is_admin());
+
+CREATE POLICY "Users can insert own profile"
+  ON public.profiles FOR INSERT TO authenticated
+  WITH CHECK (id = (SELECT auth.uid()));
+
+CREATE POLICY "Users can update own profile"
+  ON public.profiles FOR UPDATE TO authenticated
+  USING (id = (SELECT auth.uid()))
+  WITH CHECK (id = (SELECT auth.uid()));
+
+-- INSERT guard. The browser backfills a missing profile row on first sign-in
+-- (see useProfile); without this guard that insert could carry role = 'admin'.
+CREATE OR REPLACE FUNCTION public.fs_profiles_insert_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  auth_email text;
+BEGIN
+  IF public.fs_is_privileged() THEN
+    RETURN NEW;
+  END IF;
+
+  IF auth.uid() IS NULL OR NEW.id IS DISTINCT FROM auth.uid() THEN
+    RAISE EXCEPTION 'profiles: you can only create your own profile'
+      USING ERRCODE = '42501';
+  END IF;
+
+  -- The address the user actually signed up with, not whatever was posted.
+  SELECT u.email INTO auth_email FROM auth.users u WHERE u.id = NEW.id;
+
+  NEW := jsonb_populate_record(NEW, jsonb_build_object(
+    'email',               COALESCE(auth_email, NEW.email),
+    'role',                'private',
+    'is_dealer',           false,
+    'dealer_id',           NULL,
+    'account_type',        CASE WHEN NEW.account_type = 'business' THEN 'business' ELSE 'private' END,
+    'pending_dealer',      COALESCE(NEW.account_type = 'business', false),
+    'abn',                 NULL,
+    'abn_verified_at',     NULL,
+    'abn_business_name',   NULL,
+    'abn_entity_type',     NULL,
+    'abn_status',          NULL,
+    'abn_gst_registered',  NULL,
+    'abn_postcode',        NULL,
+    'abn_state',           NULL,
+    'suspended_at',        NULL,
+    'suspension_reason',   NULL,
+    'subscription_plan',   'hobby',
+    'subscription_status', 'inactive',
+    'mfa_enrolled',        false,
+    'onboarding_step_sent', NULL
+  ));
+  NEW.created_at := now();
+  NEW.updated_at := now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS fs_profiles_insert_guard_trigger ON public.profiles;
+CREATE TRIGGER fs_profiles_insert_guard_trigger
+  BEFORE INSERT ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fs_profiles_insert_guard();
+
+-- UPDATE guard: the server-only column list, now with the same privilege test
+-- as everything else (the old version rejected the SQL editor as well as
+-- browsers, and errored when the claims setting was an empty string).
+CREATE OR REPLACE FUNCTION public.protect_profile_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  protected_cols CONSTANT text[] := ARRAY[
+    'id', 'email', 'created_at', 'account_type',
+    'role', 'is_dealer', 'abn', 'abn_verified_at', 'abn_business_name',
+    'abn_entity_type', 'abn_status', 'abn_gst_registered', 'abn_postcode',
+    'abn_state', 'pending_dealer', 'suspended_at', 'suspension_reason',
+    'subscription_plan', 'subscription_status', 'dealer_id',
+    'mfa_enrolled', 'onboarding_step_sent'
+  ];
+  old_row jsonb := to_jsonb(OLD);
+  new_row jsonb := to_jsonb(NEW);
+  col text;
+BEGIN
+  IF public.fs_is_privileged() THEN
+    RETURN NEW;
+  END IF;
+
+  FOREACH col IN ARRAY protected_cols LOOP
+    IF (new_row -> col) IS DISTINCT FROM (old_row -> col) THEN
+      IF col = 'abn' THEN
+        RAISE EXCEPTION 'cannot modify profiles.abn directly (use /api/abn-verify)'
+          USING ERRCODE = '42501';
+      ELSE
+        RAISE EXCEPTION 'cannot modify profiles.%', col
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+  END LOOP;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS protect_profile_columns_trigger ON public.profiles;
+CREATE TRIGGER protect_profile_columns_trigger
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.protect_profile_columns();
+
+-- profiles.email is now server-only, so keep it in step with the address the
+-- auth service holds. Never allowed to block an email change.
+CREATE OR REPLACE FUNCTION public.fs_sync_profile_email()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF NEW.email IS NOT NULL AND NEW.email IS DISTINCT FROM OLD.email THEN
+    BEGIN
+      UPDATE public.profiles SET email = NEW.email WHERE id = NEW.id;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'fs_sync_profile_email: could not update profile %: %', NEW.id, SQLERRM;
+    END;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS fs_sync_profile_email_trigger ON auth.users;
+CREATE TRIGGER fs_sync_profile_email_trigger
+  AFTER UPDATE OF email ON auth.users
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fs_sync_profile_email();
+
+-- One-off repair: any profile whose email drifted from the auth record.
+UPDATE public.profiles p
+   SET email = u.email
+  FROM auth.users u
+ WHERE u.id = p.id
+   AND u.email IS NOT NULL
+   AND p.email IS DISTINCT FROM u.email;
+
+-- ---------------------------------------------------------------------------
+-- 4. aircraft
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.aircraft ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE pol record;
+BEGIN
+  FOR pol IN
+    SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'aircraft'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.aircraft', pol.policyname);
+  END LOOP;
+END $$;
+
+-- Sold listings stay readable so a shared or bookmarked link shows "sold"
+-- rather than a 404. Search, landing pages and the sitemap filter to active.
+CREATE POLICY "Live listings are public"
+  ON public.aircraft FOR SELECT TO anon, authenticated
+  USING (status IN ('active', 'sold'));
+
+CREATE POLICY "Owners can view own listings"
+  ON public.aircraft FOR SELECT TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Admins can view all listings"
+  ON public.aircraft FOR SELECT TO authenticated
+  USING (public.fs_is_admin());
+
+CREATE POLICY "Owners can insert own listings"
+  ON public.aircraft FOR INSERT TO authenticated
+  WITH CHECK (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Owners can update own listings"
+  ON public.aircraft FOR UPDATE TO authenticated
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
+
+CREATE POLICY "Owners can delete own listings"
+  ON public.aircraft FOR DELETE TO authenticated
+  USING (user_id = (SELECT auth.uid()));
+
+-- INSERT guard. Runs for every insert so seller_abn_verified is always
+-- derived; the moderation columns are only forced for browser sessions
+-- (bulk import and admin tooling use the service role and set them
+-- deliberately).
+CREATE OR REPLACE FUNCTION public.fs_aircraft_insert_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  owner_found      boolean := false;
+  owner_dealer_id  uuid;
+  owner_suspended  timestamptz;
+  owner_abn_at     timestamptz;
+  owner_type       text;
+  owner_role       text;
+BEGIN
+  IF NEW.user_id IS NOT NULL THEN
+    SELECT true, p.dealer_id, p.suspended_at, p.abn_verified_at, p.account_type, p.role
+      INTO owner_found, owner_dealer_id, owner_suspended, owner_abn_at, owner_type, owner_role
+      FROM public.profiles p
+     WHERE p.id = NEW.user_id;
+  END IF;
+
+  NEW.seller_abn_verified := (owner_abn_at IS NOT NULL);
+
+  IF public.fs_is_privileged() THEN
+    RETURN NEW;
+  END IF;
+
+  IF auth.uid() IS NULL OR NEW.user_id IS DISTINCT FROM auth.uid() THEN
+    RAISE EXCEPTION 'aircraft: a listing can only be created for your own account'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT COALESCE(owner_found, false) THEN
+    RAISE EXCEPTION 'aircraft: finish setting up your account before listing'
+      USING ERRCODE = '42501';
+  END IF;
+  IF owner_suspended IS NOT NULL THEN
+    RAISE EXCEPTION 'aircraft: this account is suspended'
+      USING ERRCODE = '42501';
+  END IF;
+  -- Same rule the sell form applies: a business account lists only after its
+  -- ABN has been checked.
+  IF owner_type = 'business' AND owner_abn_at IS NULL AND owner_role IS DISTINCT FROM 'admin' THEN
+    RAISE EXCEPTION 'aircraft: verify your ABN before listing as a business'
+      USING ERRCODE = '42501';
+  END IF;
+
+  NEW.status                   := 'pending';
+  NEW.featured                 := false;
+  NEW.rejection_reason         := NULL;
+  NEW.view_count               := 0;
+  NEW.dealer_id                := owner_dealer_id;
+  NEW.expires_at               := now() + INTERVAL '60 days';
+  NEW.renewal_reminder_sent_at := NULL;
+  NEW.created_at               := now();
+  NEW.updated_at               := now();
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS fs_aircraft_insert_guard_trigger ON public.aircraft;
+CREATE TRIGGER fs_aircraft_insert_guard_trigger
+  BEFORE INSERT ON public.aircraft
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fs_aircraft_insert_guard();
+
+-- UPDATE guard. Keeps its historical name so the existing trigger binding and
+-- any runbook references stay valid.
+--
+-- Seller-initiated status changes (everything else needs an admin):
+--   active   -> sold | archived
+--   sold     -> active | archived        (relist only while not expired)
+--   pending  -> archived                 (withdraw)
+--   rejected -> pending | archived       (resubmit for review)
+--   archived -> pending                  (resubmit; restarts the 60-day clock)
+CREATE OR REPLACE FUNCTION public.block_seller_status_flip()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  frozen_cols CONSTANT text[] := ARRAY[
+    'id', 'user_id', 'dealer_id', 'featured', 'rejection_reason', 'view_count',
+    'seller_abn_verified', 'created_at', 'expires_at', 'renewal_reminder_sent_at'
+  ];
+  old_row jsonb := to_jsonb(OLD);
+  new_row jsonb := to_jsonb(NEW);
+  col text;
+  allowed boolean;
+  owner_suspended timestamptz;
+BEGIN
+  IF public.fs_is_privileged() THEN
+    IF NEW.user_id IS DISTINCT FROM OLD.user_id THEN
+      NEW.seller_abn_verified := COALESCE(
+        (SELECT p.abn_verified_at IS NOT NULL FROM public.profiles p WHERE p.id = NEW.user_id),
+        false
+      );
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  FOREACH col IN ARRAY frozen_cols LOOP
+    IF (new_row -> col) IS DISTINCT FROM (old_row -> col) THEN
+      RAISE EXCEPTION 'cannot modify aircraft.%', col
+        USING ERRCODE = '42501';
+    END IF;
+  END LOOP;
+
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    allowed :=
+         (OLD.status = 'active'   AND NEW.status IN ('sold', 'archived'))
+      OR (OLD.status = 'sold'     AND NEW.status IN ('active', 'archived'))
+      OR (OLD.status = 'pending'  AND NEW.status = 'archived')
+      OR (OLD.status = 'rejected' AND NEW.status IN ('pending', 'archived'))
+      OR (OLD.status = 'archived' AND NEW.status = 'pending');
+
+    IF NOT COALESCE(allowed, false) THEN
+      RAISE EXCEPTION 'cannot change a listing from % to % without review by FlightSales',
+        COALESCE(OLD.status, 'unknown'), COALESCE(NEW.status, 'unknown')
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.status IN ('active', 'pending') THEN
+      SELECT p.suspended_at INTO owner_suspended
+        FROM public.profiles p WHERE p.id = OLD.user_id;
+      IF owner_suspended IS NOT NULL THEN
+        RAISE EXCEPTION 'aircraft: this account is suspended'
+          USING ERRCODE = '42501';
+      END IF;
+    END IF;
+
+    IF NEW.status = 'active' AND OLD.expires_at IS NOT NULL AND OLD.expires_at <= now() THEN
+      RAISE EXCEPTION 'this listing has expired — resubmit it for review to relist'
+        USING ERRCODE = '42501';
+    END IF;
+
+    IF NEW.status = 'pending' THEN
+      NEW.rejection_reason         := NULL;
+      NEW.expires_at               := now() + INTERVAL '60 days';
+      NEW.renewal_reminder_sent_at := NULL;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS block_seller_status_flip_trigger ON public.aircraft;
+CREATE TRIGGER block_seller_status_flip_trigger
+  BEFORE UPDATE ON public.aircraft
+  FOR EACH ROW
+  EXECUTE FUNCTION public.block_seller_status_flip();
+
+-- Keep the denormalised flag in step when a profile's ABN check changes.
+CREATE OR REPLACE FUNCTION public.fs_sync_seller_abn_verified()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- abn_verified_at is a server-only column, so this only ever fires from the
+  -- service role or a direct SQL session, both of which the aircraft guard
+  -- lets through.
+  IF (NEW.abn_verified_at IS NULL) IS DISTINCT FROM (OLD.abn_verified_at IS NULL) THEN
+    UPDATE public.aircraft
+       SET seller_abn_verified = (NEW.abn_verified_at IS NOT NULL)
+     WHERE user_id = NEW.id
+       AND seller_abn_verified IS DISTINCT FROM (NEW.abn_verified_at IS NOT NULL);
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS fs_sync_seller_abn_verified_trigger ON public.profiles;
+CREATE TRIGGER fs_sync_seller_abn_verified_trigger
+  AFTER UPDATE OF abn_verified_at ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fs_sync_seller_abn_verified();
+
+-- Backfill for existing listings.
+UPDATE public.aircraft a
+   SET seller_abn_verified = (p.abn_verified_at IS NOT NULL)
+  FROM public.profiles p
+ WHERE p.id = a.user_id
+   AND a.seller_abn_verified IS DISTINCT FROM (p.abn_verified_at IS NOT NULL);
+
+-- ---------------------------------------------------------------------------
+-- 5. enquiries
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.enquiries ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE pol record;
+BEGIN
+  FOR pol IN
+    SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'enquiries'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.enquiries', pol.policyname);
+  END LOOP;
+END $$;
+
+-- No INSERT policy on purpose: enquiries are written by the API routes with
+-- the service role, after rate limiting and bot checks.
+
+CREATE POLICY "Sellers can view enquiries on their listings"
+  ON public.enquiries FOR SELECT TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+        FROM public.aircraft a
+       WHERE a.id = enquiries.aircraft_id
+         AND (
+           a.user_id = (SELECT auth.uid())
+           OR (a.dealer_id IS NOT NULL AND EXISTS (
+                 SELECT 1 FROM public.profiles p
+                  WHERE p.id = (SELECT auth.uid()) AND p.dealer_id = a.dealer_id))
+         )
+    )
+  );
+
+CREATE POLICY "Admins can view all enquiries"
+  ON public.enquiries FOR SELECT TO authenticated
+  USING (public.fs_is_admin());
+
+CREATE POLICY "Sellers can update enquiries on their listings"
+  ON public.enquiries FOR UPDATE TO authenticated
+  USING (
+    EXISTS (SELECT 1 FROM public.aircraft a
+             WHERE a.id = enquiries.aircraft_id AND a.user_id = (SELECT auth.uid()))
+  )
+  WITH CHECK (
+    EXISTS (SELECT 1 FROM public.aircraft a
+             WHERE a.id = enquiries.aircraft_id AND a.user_id = (SELECT auth.uid()))
+  );
+
+CREATE POLICY "Admins can update enquiries"
+  ON public.enquiries FOR UPDATE TO authenticated
+  USING (public.fs_is_admin())
+  WITH CHECK (public.fs_is_admin());
+
+-- Sellers and admins triage enquiries; they do not rewrite what a buyer sent
+-- or move an enquiry to another listing.
+CREATE OR REPLACE FUNCTION public.fs_enquiries_update_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF public.fs_is_privileged() THEN
+    RETURN NEW;
+  END IF;
+  IF (to_jsonb(NEW) - 'status') IS DISTINCT FROM (to_jsonb(OLD) - 'status') THEN
+    RAISE EXCEPTION 'enquiries: only the status can be changed'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS fs_enquiries_update_guard_trigger ON public.enquiries;
+CREATE TRIGGER fs_enquiries_update_guard_trigger
+  BEFORE UPDATE ON public.enquiries
+  FOR EACH ROW
+  EXECUTE FUNCTION public.fs_enquiries_update_guard();
+
+-- ---------------------------------------------------------------------------
+-- 6. dealer_applications — an applicant cannot pre-approve their own row
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Users insert own dealer app" ON public.dealer_applications;
+CREATE POLICY "Users insert own dealer app"
+  ON public.dealer_applications FOR INSERT TO authenticated
+  WITH CHECK (
+    user_id = (SELECT auth.uid())
+    AND status = 'pending'
+    AND reviewed_by IS NULL
+    AND reviewed_at IS NULL
+    AND rejection_reason IS NULL
+  );
+
+-- ---------------------------------------------------------------------------
+-- 7. news_articles — public reads published; admins manage (the admin console
+--    edits articles with the signed-in admin's own session)
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.news_articles ENABLE ROW LEVEL SECURITY;
+
+DO $$
+DECLARE pol record;
+BEGIN
+  FOR pol IN
+    SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'news_articles'
+  LOOP
+    EXECUTE format('DROP POLICY %I ON public.news_articles', pol.policyname);
+  END LOOP;
+END $$;
+
+CREATE POLICY "Published news is viewable by everyone"
+  ON public.news_articles FOR SELECT TO anon, authenticated
+  USING (published = true);
+
+CREATE POLICY "Admins manage news"
+  ON public.news_articles FOR ALL TO authenticated
+  USING (public.fs_is_admin())
+  WITH CHECK (public.fs_is_admin());
+
+-- ---------------------------------------------------------------------------
+-- 8. Policies already retired by earlier migrations. Repeated here so that a
+--    database rebuilt from an old schema.sql cannot bring them back.
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Service role can insert CASA cache" ON public.casa_cache;
+DROP POLICY IF EXISTS "Active affiliates are publicly readable" ON public.affiliates;
+
+-- ---------------------------------------------------------------------------
+-- 9. Pin search_path on every SECURITY DEFINER function in public that does
+--    not already have one.
+-- ---------------------------------------------------------------------------
+DO $$
+DECLARE fn record;
+BEGIN
+  FOR fn IN
+    SELECT p.oid::regprocedure AS signature
+      FROM pg_proc p
+      JOIN pg_namespace n ON n.oid = p.pronamespace
+     WHERE n.nspname = 'public'
+       AND p.prosecdef
+       AND pg_get_userbyid(p.proowner) = current_user
+       AND NOT EXISTS (
+         SELECT 1 FROM unnest(COALESCE(p.proconfig, '{}'::text[])) AS cfg
+          WHERE cfg LIKE 'search_path=%'
+       )
+  LOOP
+    EXECUTE format('ALTER FUNCTION %s SET search_path = public, pg_temp', fn.signature);
+  END LOOP;
+END $$;
+
+-- 2026_12_13_01_marketplace.sql
+BEGIN;
+-- Older projects stored whole hours. Do the rewrite only once.
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema='public'
+    AND table_name='aircraft' AND column_name IN ('ttaf','eng_hours','eng_tbo') AND data_type <> 'numeric') THEN
+    ALTER TABLE public.aircraft ALTER COLUMN ttaf TYPE numeric,
+      ALTER COLUMN eng_hours TYPE numeric, ALTER COLUMN eng_tbo TYPE numeric;
+  END IF;
+END $$;
+ALTER TABLE public.aircraft DROP CONSTRAINT IF EXISTS aircraft_status_check;
+ALTER TABLE public.aircraft ADD CONSTRAINT aircraft_status_check
+  CHECK (status IN ('pending','active','sold','rejected','archived'));
+UPDATE public.aircraft SET status='rejected'
+  WHERE status='pending' AND nullif(btrim(rejection_reason),'') IS NOT NULL;
+ALTER TABLE public.aircraft DROP CONSTRAINT IF EXISTS aircraft_photos_ready;
+ALTER TABLE public.aircraft ADD CONSTRAINT aircraft_photos_ready
+  CHECK (status <> 'active' OR (specs->>'photos_pending') IS DISTINCT FROM 'true');
+
+-- One transaction for moderation, the seller's inbox and the audit trail.
+CREATE OR REPLACE FUNCTION public.fs_moderate_listing(actor uuid, item uuid, operation text, reason text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE
+  old_item public.aircraft;
+  updated public.aircraft;
+  next_status text;
+  heading text;
+BEGIN
+  SELECT * INTO STRICT old_item FROM public.aircraft WHERE id=item FOR UPDATE;
+  IF old_item.specs->>'photos_pending'='true' THEN RAISE EXCEPTION 'photos_incomplete'; END IF;
+  IF NOT EXISTS (SELECT FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL)
+    THEN RAISE EXCEPTION 'invalid_admin'; END IF;
+  IF operation='reject' AND nullif(btrim(reason),'') IS NULL THEN RAISE EXCEPTION 'reason_required'; END IF;
+  SELECT v.status, v.label INTO STRICT next_status, heading FROM (VALUES
+    ('approve','active','Listing approved'), ('reject','rejected','Listing needs changes'),
+    ('unpublish','pending','Listing taken offline'), ('sold','sold','Marked sold'),
+    ('archive','archived','Listing archived'), ('restore','active','Listing restored'),
+    ('feature',old_item.status,'Listing featured'), ('unfeature',old_item.status,'Feature removed')
+  ) v(op,status,label) WHERE v.op=operation;
+  IF (operation IN ('approve','reject') AND old_item.status <> 'pending')
+    OR (operation IN ('unpublish','sold','feature') AND old_item.status <> 'active')
+    OR (operation='restore' AND old_item.status NOT IN ('archived','sold'))
+    OR (operation='archive' AND old_item.status='archived')
+    THEN RAISE EXCEPTION 'invalid_transition'; END IF;
+  IF next_status='active' AND EXISTS (SELECT FROM public.profiles WHERE id=old_item.user_id AND suspended_at IS NOT NULL)
+    THEN RAISE EXCEPTION 'account_suspended'; END IF;
+  UPDATE public.aircraft SET status=next_status, updated_at=now(),
+    rejection_reason=CASE WHEN operation='reject' THEN btrim(reason) WHEN operation IN ('feature','unfeature') THEN rejection_reason END,
+    featured=CASE WHEN operation='feature' THEN true WHEN operation='unfeature' OR next_status<>'active' THEN false ELSE featured END,
+    expires_at=CASE WHEN operation IN ('approve','restore') THEN now()+interval '60 days' ELSE expires_at END,
+    renewal_reminder_sent_at=CASE WHEN operation IN ('approve','restore') THEN NULL ELSE renewal_reminder_sent_at END
+    WHERE id=item RETURNING * INTO updated;
+  INSERT INTO public.admin_audit(admin_id,action,target_type,target_id,before,after)
+    VALUES(actor,'listing.'||operation,'aircraft',item,
+      jsonb_build_object('status',old_item.status,'featured',old_item.featured),
+      jsonb_build_object('status',updated.status,'featured',updated.featured,'reason',updated.rejection_reason));
+  IF updated.user_id IS NOT NULL THEN
+    INSERT INTO public.notifications(user_id,type,title,body,link) VALUES
+      (updated.user_id, CASE operation WHEN 'approve' THEN 'listing.approved' WHEN 'reject' THEN 'listing.rejected' ELSE 'system' END,
+       heading||' — '||updated.title,updated.rejection_reason,'/dashboard');
+  END IF;
+  RETURN jsonb_build_object('id',item,'status',updated.status,'featured',updated.featured,
+     'title',updated.title,'user_id',updated.user_id,'rejection_reason',updated.rejection_reason);
+END $$;
+REVOKE ALL ON FUNCTION public.fs_moderate_listing(uuid,uuid,text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_moderate_listing(uuid,uuid,text,text) TO service_role;
+COMMIT;
+
+-- 2026_12_13_02_trust.sql
+BEGIN;
+CREATE OR REPLACE FUNCTION public.fs_is_admin() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  SELECT coalesce((SELECT auth.jwt()->>'aal')='aal2',false) AND EXISTS
+    (SELECT FROM public.profiles WHERE id=(SELECT auth.uid()) AND role='admin' AND suspended_at IS NULL);
+$$;
+DROP POLICY IF EXISTS "Admins manage affiliates" ON public.affiliates;
+DROP POLICY IF EXISTS "Admins update dealer apps" ON public.dealer_applications;
+GRANT SELECT,INSERT,UPDATE,DELETE ON public.affiliates TO service_role;
+DROP POLICY IF EXISTS "Users see own dealer app" ON public.dealer_applications;
+CREATE POLICY "Users see own dealer app" ON public.dealer_applications FOR SELECT TO authenticated
+  USING (user_id=(SELECT auth.uid()) OR (SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Users see own affiliate leads" ON public.affiliate_leads;
+CREATE POLICY "Users see own affiliate leads" ON public.affiliate_leads FOR SELECT TO authenticated
+  USING (user_id=(SELECT auth.uid()) OR (SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Admins see audit log" ON public.admin_audit;
+CREATE POLICY "Admins see audit log" ON public.admin_audit FOR SELECT TO authenticated
+  USING ((SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Admins see email log" ON public.email_log;
+CREATE POLICY "Admins see email log" ON public.email_log FOR SELECT TO authenticated
+  USING ((SELECT public.fs_is_admin()));
+DROP POLICY IF EXISTS "Admins see listing reports" ON public.listing_reports;
+CREATE POLICY "Admins see listing reports" ON public.listing_reports FOR SELECT TO authenticated
+  USING ((SELECT public.fs_is_admin()));
+
+-- A business can use its tools on a successful ABN check. Only approval
+-- links a dealer directory entry and confers a public badge.
+CREATE OR REPLACE FUNCTION public.fs_queue_dealer() RETURNS trigger LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+  IF NOT public.fs_is_privileged() OR NEW.account_type IS DISTINCT FROM 'business' THEN RETURN NEW; END IF;
+  IF OLD.abn IS DISTINCT FROM NEW.abn OR NEW.abn_verified_at IS NULL THEN
+    IF OLD.dealer_id IS NOT NULL THEN
+      NEW.dealer_id := NULL;
+      UPDATE public.aircraft SET dealer_id=NULL WHERE user_id=NEW.id;
+      UPDATE public.dealers SET verified=false WHERE id=OLD.dealer_id AND NOT EXISTS
+        (SELECT FROM public.profiles WHERE dealer_id=OLD.dealer_id AND id<>NEW.id);
+    END IF;
+    UPDATE public.dealer_applications SET status='rejected', rejection_reason='Business verification changed', reviewed_at=now()
+      WHERE user_id=NEW.id AND status='pending';
+  END IF;
+  IF NEW.abn_verified_at IS NOT NULL AND NEW.abn IS NOT NULL AND NEW.dealer_id IS NULL AND NOT EXISTS
+    (SELECT FROM public.dealer_applications WHERE user_id=NEW.id AND abn=NEW.abn AND status='pending') THEN
+    INSERT INTO public.dealer_applications(user_id,business_name,abn,location)
+    VALUES(NEW.id,coalesce(NEW.abn_business_name,NEW.full_name,'Business'),NEW.abn,coalesce(NEW.abn_state,NEW.location,'Australia'));
+    NEW.pending_dealer := true;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS queue_business_review ON public.profiles;
+CREATE TRIGGER queue_business_review BEFORE UPDATE OF abn,abn_verified_at ON public.profiles
+  FOR EACH ROW EXECUTE FUNCTION public.fs_queue_dealer();
+INSERT INTO public.dealer_applications(user_id,business_name,abn,location)
+  SELECT id,coalesce(abn_business_name,full_name,'Business'),abn,coalesce(abn_state,location,'Australia')
+  FROM public.profiles p WHERE account_type='business' AND dealer_id IS NULL AND abn_verified_at IS NOT NULL AND abn IS NOT NULL
+  AND NOT EXISTS (SELECT FROM public.dealer_applications d WHERE d.user_id=p.id AND d.abn=p.abn);
+
+CREATE OR REPLACE FUNCTION public.fs_review_dealer(actor uuid, item uuid, approve boolean, reason text)
+RETURNS jsonb LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE
+  app public.dealer_applications;
+  applicant public.profiles;
+  directory_id uuid;
+  decision text := CASE WHEN approve THEN 'approved' ELSE 'rejected' END;
+BEGIN
+  SELECT * INTO STRICT applicant FROM public.profiles WHERE id=(SELECT user_id FROM public.dealer_applications WHERE id=item) FOR UPDATE;
+  SELECT * INTO STRICT app FROM public.dealer_applications WHERE id=item AND status='pending' FOR UPDATE;
+  IF NOT EXISTS (SELECT FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL)
+    OR actor=app.user_id THEN RAISE EXCEPTION 'invalid_admin'; END IF;
+  IF approve THEN
+    IF applicant.abn_verified_at IS NULL OR applicant.abn IS NULL OR applicant.abn IS DISTINCT FROM app.abn
+      OR applicant.suspended_at IS NOT NULL OR applicant.account_type IS DISTINCT FROM 'business'
+      OR applicant.dealer_id IS NOT NULL THEN RAISE EXCEPTION 'verification_required'; END IF;
+    INSERT INTO public.dealers(name,location,since,verified,rating)
+      VALUES(coalesce(applicant.abn_business_name,app.business_name),app.location,extract(year FROM now()),true,NULL)
+      RETURNING id INTO directory_id;
+    UPDATE public.profiles SET dealer_id=directory_id, is_dealer=true, pending_dealer=false,
+      role=CASE WHEN role='admin' THEN role ELSE 'dealer' END WHERE id=app.user_id;
+    UPDATE public.aircraft SET dealer_id=directory_id WHERE user_id=app.user_id;
+  ELSIF nullif(btrim(reason),'') IS NULL THEN RAISE EXCEPTION 'reason_required';
+  ELSE UPDATE public.profiles SET pending_dealer=false WHERE id=app.user_id;
+  END IF;
+  UPDATE public.dealer_applications SET status=decision,reviewed_by=actor,reviewed_at=now(),
+    rejection_reason=CASE WHEN NOT approve THEN reason END WHERE id=item;
+  INSERT INTO public.admin_audit(admin_id,action,target_type,target_id,before,after)
+    VALUES(actor,'dealer_app.'||decision,'dealer_applications',item,'{"status":"pending"}',
+      jsonb_build_object('status',decision,'dealer_id',directory_id));
+  INSERT INTO public.notifications(user_id,type,title,body,link) VALUES
+    (app.user_id,'dealer_app.'||decision,'Dealer application '||decision,CASE WHEN approve THEN app.business_name ELSE reason END,'/dashboard');
+  RETURN jsonb_build_object('status',decision,'user_id',app.user_id,'business_name',app.business_name);
+END $$;
+REVOKE ALL ON FUNCTION public.fs_review_dealer(uuid,uuid,boolean,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_review_dealer(uuid,uuid,boolean,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.fs_review_report(actor uuid, item uuid, decision text)
+RETURNS void LANGUAGE plpgsql SET search_path='' AS $$
+BEGIN
+  IF decision NOT IN ('dismissed','actioned') OR NOT EXISTS
+   (SELECT FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL)
+    THEN RAISE EXCEPTION 'invalid_review'; END IF;
+  UPDATE public.listing_reports SET reviewed_by=actor,reviewed_at=now(),status=decision WHERE id=item AND status='open';
+  IF NOT FOUND THEN RAISE EXCEPTION 'already_reviewed'; END IF;
+  INSERT INTO public.admin_audit(admin_id,action,target_type,target_id,before,after)
+    VALUES(actor,'report.'||decision,'listing_reports',item,'{"status":"open"}',jsonb_build_object('status',decision));
+END $$;
+REVOKE ALL ON FUNCTION public.fs_review_report(uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_review_report(uuid,uuid,text) TO service_role;
+COMMIT;
+
+-- 2026_12_13_03_operations.sql
+BEGIN;
+-- The explicit admin predicate applies on all supported versions. It
+-- keeps owners' own rows out of these operational projections at AAL1.
+CREATE OR REPLACE VIEW public.fs_ops_listings WITH (security_barrier=true) AS
+ SELECT a.id,a.title,a.price,a.manufacturer,a.model,a.year,a.category,a.condition,a.state,a.city,
+   a.ttaf,a.eng_hours,a.eng_tbo,a.avionics,a.rego,a.useful_load,a.range_nm,a.fuel_burn,a.cruise_kts,
+   a.ifr,a.retractable,a.pressurised,a.glass_cockpit,a.images,a.featured,a.dealer_id,a.user_id,
+   a.description,a.specs,a.status,a.created_at,a.updated_at,a.mtow,a.service_ceiling,a.engine_count,
+   a.engine_type,a.engine_make,a.avionics_suite,a.autopilot,a.adsb_in,a.adsb_out,a.syn_vis,a.de_ice,
+   a.air_con,a.cargo_door,a.parachute,a.damage_history,a.logbooks_complete,a.hangared,a.owner_count,
+   a.rejection_reason,a.view_count,a.expires_at,a.renewal_reminder_sent_at,a.model_slug,a.country,
+   a.seller_abn_verified, jsonb_build_object('id',d.id,'name',d.name) dealer, d.name dealer_name,
+   concat_ws(' ',a.title,a.manufacturer,a.model,a.rego,d.name) search_text
+ FROM public.aircraft a LEFT JOIN public.dealers d ON d.id=a.dealer_id
+ WHERE (SELECT public.fs_is_admin()) AND a.specs->>'photos_pending' IS DISTINCT FROM 'true';
+CREATE OR REPLACE VIEW public.fs_ops_people WITH (security_barrier=true) AS
+ SELECT p.*, (SELECT count(*) FROM public.aircraft a WHERE a.user_id=p.id) listings_count,
+   concat_ws(' ',p.email,p.full_name) search_text FROM public.profiles p WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_applications WITH (security_barrier=true) AS
+ SELECT d.*, jsonb_build_object('id',p.id,'email',p.email,'full_name',p.full_name) applicant,
+   concat_ws(' ',d.business_name,d.location,d.abn,p.email,p.full_name) search_text
+ FROM public.dealer_applications d JOIN public.profiles p ON p.id=d.user_id WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_inbox WITH (security_barrier=true) AS
+ SELECT e.*, jsonb_build_object('id',a.id,'title',a.title) aircraft, a.title aircraft_title,
+   coalesce(e.type,'enquiry')='enquiry' is_enquiry, concat_ws(' ',e.name,e.email,e.phone,e.message,a.title) search_text
+ FROM public.enquiries e LEFT JOIN public.aircraft a ON a.id=e.aircraft_id WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_content WITH (security_barrier=true) AS
+ SELECT n.*,concat_ws(' ',n.title,n.excerpt,n.category,n.slug) search_text FROM public.news_articles n WHERE (SELECT public.fs_is_admin());
+CREATE OR REPLACE VIEW public.fs_ops_audit WITH (security_barrier=true) AS
+ SELECT a.*,concat_ws(' ',replace(a.action,'.',' '),a.target_type,a.target_id,a.before,a.after) search_text
+ FROM public.admin_audit a WHERE (SELECT public.fs_is_admin());
+GRANT SELECT ON public.fs_ops_listings,public.fs_ops_people,public.fs_ops_applications,
+  public.fs_ops_inbox,public.fs_ops_content,public.fs_ops_audit TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.fs_admin_counts() RETURNS jsonb LANGUAGE sql STABLE SET search_path='' AS $$
+ SELECT jsonb_build_object(
+  'listingsPending',(SELECT count(*) FROM public.fs_ops_listings WHERE status='pending'),
+  'listingsActive',(SELECT count(*) FROM public.aircraft WHERE status='active'),
+  'enquiriesNew',(SELECT count(*) FROM public.fs_ops_inbox WHERE is_enquiry AND status='new'),
+  'leadsNew',(SELECT count(*) FROM public.fs_ops_inbox WHERE NOT is_enquiry AND status='new'),
+  'dealerAppsPending',(SELECT count(*) FROM public.dealer_applications WHERE status='pending'),
+  'reports',(SELECT count(*) FROM public.listing_reports WHERE status='open'),
+  'users',(SELECT count(*) FROM public.profiles),
+  'dealers',(SELECT count(*) FROM public.dealers WHERE verified),
+  'articles',(SELECT count(*) FROM public.news_articles),
+  'suspended',(SELECT count(*) FROM public.profiles WHERE suspended_at IS NOT NULL)
+ ) WHERE (SELECT public.fs_is_admin());
+$$;
+REVOKE ALL ON FUNCTION public.fs_admin_counts() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.fs_admin_counts() TO authenticated;
+-- PostgreSQL 14 relies on the explicit admin predicate and grants above.
+-- From 15 onwards also evaluate base-table RLS with the caller's identity.
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::int >= 150000 THEN
+    ALTER VIEW public.fs_ops_listings SET (security_invoker=true);
+    ALTER VIEW public.fs_ops_people SET (security_invoker=true);
+    ALTER VIEW public.fs_ops_applications SET (security_invoker=true);
+    ALTER VIEW public.fs_ops_inbox SET (security_invoker=true);
+    ALTER VIEW public.fs_ops_content SET (security_invoker=true);
+    ALTER VIEW public.fs_ops_audit SET (security_invoker=true);
+  END IF;
+END $$;
+COMMIT;
+
+-- 2026_12_13_04_search.sql
+BEGIN;
+ALTER TABLE public.aircraft ADD COLUMN IF NOT EXISTS tbo_remaining numeric GENERATED ALWAYS AS (
+  CASE WHEN eng_tbo>0 AND eng_hours IS NOT NULL THEN 100*(eng_tbo-eng_hours)/eng_tbo END
+) STORED;
+CREATE INDEX IF NOT EXISTS idx_active_tbo ON public.aircraft(tbo_remaining) WHERE status='active';
+CREATE INDEX IF NOT EXISTS idx_active_recent ON public.aircraft(created_at DESC,id) WHERE status='active';
+CREATE INDEX IF NOT EXISTS idx_active_price ON public.aircraft(price,id) WHERE status='active';
+
+-- A row counts towards every facet if all filters match. If it misses
+-- exactly one dimension, count it only for that dimension's alternatives.
+CREATE OR REPLACE FUNCTION public.aircraft_facet_counts(filters jsonb) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ WITH matched AS MATERIALIZED (
+  SELECT a.category,a.manufacturer,a.model,a.state,a.country,a.condition,a.engine_count,a.engine_type,a.engine_make,a.avionics_suite,a.autopilot,a.damage_history,
+    array_remove(ARRAY[
+      CASE WHEN filters ? 'categories' AND NOT coalesce((filters->'categories') ? a.category::text,false) THEN 'categoryCounts' END,
+      CASE WHEN filters ? 'manufacturers' AND NOT coalesce((filters->'manufacturers') ? a.manufacturer::text,false) THEN 'makeCounts' END,
+      CASE WHEN filters ? 'models' AND NOT coalesce((filters->'models') ? a.model::text,false) THEN 'modelCounts' END,
+      CASE WHEN filters ? 'states' AND NOT coalesce((filters->'states') ? a.state::text,false) THEN 'stateCounts' END,
+      CASE WHEN filters ? 'countries' AND NOT coalesce((filters->'countries') ? a.country::text,false) THEN 'countryCounts' END,
+      CASE WHEN filters ? 'conditions' AND NOT coalesce((filters->'conditions') ? a.condition::text,false) THEN 'conditionCounts' END,
+      CASE WHEN filters ? 'engineCounts' AND NOT coalesce((filters->'engineCounts') ? a.engine_count::text,false) THEN 'engineCountCounts' END,
+      CASE WHEN filters ? 'engineTypes' AND NOT coalesce((filters->'engineTypes') ? a.engine_type::text,false) THEN 'engineTypeCounts' END,
+      CASE WHEN filters ? 'engineMakes' AND NOT coalesce((filters->'engineMakes') ? a.engine_make::text,false) THEN 'engineMakeCounts' END,
+      CASE WHEN filters ? 'avionicsSuites' AND NOT coalesce((filters->'avionicsSuites') ? a.avionics_suite::text,false) THEN 'avSuiteCounts' END,
+      CASE WHEN filters ? 'autopilots' AND NOT coalesce((filters->'autopilots') ? a.autopilot::text,false) THEN 'autopilotCounts' END,
+      CASE WHEN filters ? 'damageHistory' AND NOT coalesce((filters->'damageHistory') ? a.damage_history::text,false) THEN 'damageCounts' END
+    ],NULL) misses
+  FROM public.aircraft a WHERE a.status='active'
+    AND (NOT filters ? 'minPrice' OR a.price >= (filters->>'minPrice')::numeric)
+    AND (NOT filters ? 'maxPrice' OR a.price <= (filters->>'maxPrice')::numeric)
+    AND (NOT filters ? 'yearFrom' OR a.year >= (filters->>'yearFrom')::numeric)
+    AND (NOT filters ? 'yearTo' OR a.year <= (filters->>'yearTo')::numeric)
+    AND (NOT filters ? 'maxHours' OR a.ttaf <= (filters->>'maxHours')::numeric)
+    AND (NOT filters ? 'cruiseMin' OR a.cruise_kts >= (filters->>'cruiseMin')::numeric)
+    AND (NOT filters ? 'rangeMin' OR a.range_nm >= (filters->>'rangeMin')::numeric)
+    AND (NOT filters ? 'usefulLoadMin' OR a.useful_load >= (filters->>'usefulLoadMin')::numeric)
+    AND (NOT filters ? 'fuelBurnMax' OR a.fuel_burn <= (filters->>'fuelBurnMax')::numeric)
+    AND (NOT filters ? 'mtowMin' OR a.mtow >= (filters->>'mtowMin')::numeric)
+    AND (NOT filters ? 'mtowMax' OR a.mtow <= (filters->>'mtowMax')::numeric)
+    AND (NOT filters ? 'ceilingMin' OR a.service_ceiling >= (filters->>'ceilingMin')::numeric)
+    AND (NOT filters ? 'smohMax' OR a.eng_hours <= (filters->>'smohMax')::numeric)
+    AND (NOT filters ? 'ownerMaxCount' OR a.owner_count <= (filters->>'ownerMaxCount')::numeric)
+    AND (NOT filters ? 'ifrOnly' OR a.ifr)
+    AND (NOT filters ? 'glassOnly' OR a.glass_cockpit)
+    AND (NOT filters ? 'retractable' OR a.retractable)
+    AND (NOT filters ? 'pressurised' OR a.pressurised)
+    AND (NOT filters ? 'adsbIn' OR a.adsb_in)
+    AND (NOT filters ? 'adsbOut' OR a.adsb_out)
+    AND (NOT filters ? 'synVis' OR a.syn_vis)
+    AND (NOT filters ? 'deIce' OR a.de_ice)
+    AND (NOT filters ? 'airCon' OR a.air_con)
+    AND (NOT filters ? 'cargoDoor' OR a.cargo_door)
+    AND (NOT filters ? 'parachute' OR a.parachute)
+    AND (NOT filters ? 'logbooksComplete' OR a.logbooks_complete)
+    AND (NOT filters ? 'hangared' OR a.hangared)
+    AND (NOT filters ? 'featuredOnly' OR a.featured)
+    AND (NOT filters ? 'tboPctMin' OR a.tbo_remaining >= (filters->>'tboPctMin')::numeric)
+    AND ((filters ? 'dealerOnly') = (filters ? 'privateOnly') OR (filters ? 'dealerOnly') = (a.dealer_id IS NOT NULL))
+    AND (NOT filters ? 'search' OR a.title ILIKE '%'||(filters->>'search')||'%'
+      OR a.manufacturer ILIKE '%'||(filters->>'search')||'%' OR a.model ILIKE '%'||(filters->>'search')||'%')
+ ), counted AS (
+  SELECT facet,option,count(*) n FROM matched m CROSS JOIN LATERAL (VALUES
+    ('categoryCounts',m.category::text),
+    ('makeCounts',m.manufacturer::text),
+    ('modelCounts',m.model::text),
+    ('stateCounts',m.state::text),
+    ('countryCounts',m.country::text),
+    ('conditionCounts',m.condition::text),
+    ('engineCountCounts',m.engine_count::text),
+    ('engineTypeCounts',m.engine_type::text),
+    ('engineMakeCounts',m.engine_make::text),
+    ('avSuiteCounts',m.avionics_suite::text),
+    ('autopilotCounts',m.autopilot::text),
+    ('damageCounts',m.damage_history::text)
+  ) f(facet,option)
+  WHERE option IS NOT NULL AND (cardinality(misses)=0 OR misses=ARRAY[facet])
+  GROUP BY facet,option
+ ), grouped AS (SELECT facet,jsonb_object_agg(option,n) options FROM counted GROUP BY facet)
+ SELECT coalesce(jsonb_object_agg(facet,options),'{}') ||
+   jsonb_build_object('total',(SELECT count(*) FROM matched WHERE cardinality(misses)=0)) FROM grouped;
+$$;
+REVOKE ALL ON FUNCTION public.aircraft_facet_counts(jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.aircraft_facet_counts(jsonb) TO anon,authenticated,service_role;
+COMMIT;
+
+-- 2026_12_13_05_delivery.sql
+BEGIN;
+-- Archive and enqueue together. A provider outage must not lose expiry notices.
+CREATE TABLE IF NOT EXISTS public.expiry_notices (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ aircraft_id uuid NOT NULL REFERENCES public.aircraft(id) ON DELETE CASCADE,
+ expired_at timestamptz NOT NULL,
+ UNIQUE (aircraft_id,expired_at)
+);
+ALTER TABLE public.expiry_notices ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.expiry_notices FROM anon,authenticated;
+GRANT ALL ON public.expiry_notices TO service_role;
+CREATE OR REPLACE FUNCTION public.fs_expire_batch(cutoff timestamptz) RETURNS integer
+LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE n integer;
+BEGIN
+ WITH due AS (
+   SELECT id FROM public.aircraft WHERE status='active' AND expires_at<=least(cutoff,now())
+   ORDER BY expires_at,id LIMIT 250 FOR UPDATE SKIP LOCKED
+ ), expired AS (
+   UPDATE public.aircraft a SET status='archived',featured=false FROM due
+     WHERE a.id=due.id RETURNING a.id,a.expires_at
+ )
+ INSERT INTO public.expiry_notices(aircraft_id,expired_at) SELECT * FROM expired ON CONFLICT DO NOTHING;
+ GET DIAGNOSTICS n=ROW_COUNT;
+ RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_expire_batch(timestamptz) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_expire_batch(timestamptz) TO service_role;
+CREATE INDEX IF NOT EXISTS idx_active_expiry ON public.aircraft(expires_at,id) WHERE status='active';
+
+CREATE OR REPLACE FUNCTION public.fs_renew_listing(owner_id uuid,item uuid)
+RETURNS public.aircraft LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE renewed public.aircraft;
+BEGIN
+ UPDATE public.aircraft a SET expires_at=a.expires_at+interval '60 days',renewal_reminder_sent_at=NULL
+   WHERE a.id=item AND a.user_id=owner_id AND a.status='active'
+     AND a.expires_at>now() AND a.expires_at<=now()+interval '7 days'
+     AND EXISTS (SELECT FROM public.profiles p WHERE p.id=owner_id AND p.suspended_at IS NULL
+       AND (p.account_type IS DISTINCT FROM 'business' OR p.abn_verified_at IS NOT NULL))
+   RETURNING a.* INTO STRICT renewed;
+ RETURN renewed;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_renew_listing(uuid,uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_renew_listing(uuid,uuid) TO service_role;
+
+-- Avoid a row-capped client-side join to check for prior inventory.
+CREATE OR REPLACE VIEW public.fs_onboarding WITH (security_barrier=true) AS
+ SELECT p.id,p.email,p.full_name,p.created_at,p.onboarding_step_sent
+ FROM public.profiles p WHERE p.suspended_at IS NULL AND p.email IS NOT NULL
+ AND NOT EXISTS (SELECT FROM public.aircraft a WHERE a.user_id=p.id);
+REVOKE ALL ON public.fs_onboarding FROM PUBLIC,anon,authenticated;
+GRANT SELECT ON public.fs_onboarding TO service_role;
+-- PostgreSQL 14 relies on the service-only grants above.
+-- From 15 onwards also evaluate base-table RLS with the caller's identity.
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::int >= 150000 THEN
+    ALTER VIEW public.fs_onboarding SET (security_invoker=true);
+  END IF;
+END $$;
+COMMIT;
+
+-- 2026_12_13_06_seller_totals.sql
+BEGIN;
+CREATE OR REPLACE FUNCTION public.fs_seller_totals() RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path='' AS $$
+ WITH mine AS (SELECT id,status,view_count,created_at,specs FROM public.aircraft WHERE user_id=(SELECT auth.uid())),
+      inbox AS (SELECT e.status FROM public.enquiries e JOIN mine ON mine.id=e.aircraft_id)
+ SELECT jsonb_build_object(
+   'listings',count(*),'activeListings',count(*) FILTER(WHERE status='active'),
+   'pendingListings',count(*) FILTER(WHERE status='pending' AND specs->>'photos_pending' IS DISTINCT FROM 'true'),
+   'aged',count(*) FILTER(WHERE status='active' AND created_at<=now()-interval '45 days'),
+   'totalViews',coalesce(sum(view_count),0),
+   'newEnquiries',(SELECT count(*) FROM inbox WHERE status='new'),
+   'open',(SELECT count(*) FROM inbox WHERE status NOT IN ('sold','archived','spam')),
+   'messages',(SELECT count(*) FROM inbox WHERE status<>'spam')
+ ) FROM mine;
+$$;
+REVOKE ALL ON FUNCTION public.fs_seller_totals() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.fs_seller_totals() TO authenticated;
+CREATE INDEX IF NOT EXISTS idx_seller_recent ON public.aircraft(user_id,created_at DESC,id);
+CREATE INDEX IF NOT EXISTS idx_enquiry_recent ON public.enquiries(aircraft_id,created_at DESC,id);
+COMMIT;

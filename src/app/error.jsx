@@ -12,7 +12,7 @@ export default function Error({ error, reset }) {
   }, [error]);
 
   return (
-    <main className="fs-system-state" style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+    <div className="fs-system-state" style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
       <div style={{ maxWidth: 460, textAlign: 'center' }}>
         <h1 style={{ fontSize: 24, fontWeight: 700, marginBottom: 10, letterSpacing: '-0.02em' }}>
           Something went wrong
@@ -36,6 +36,6 @@ export default function Error({ error, reset }) {
           </p>
         )}
       </div>
-    </main>
+    </div>
   );
 }

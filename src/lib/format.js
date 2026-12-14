@@ -48,3 +48,13 @@ export const getCategoryDisplayName = (category) => {
   };
   return mapping[category] || category;
 };
+
+// "2026-09-01" → "1 Sep 2026". Parsed as a calendar date (no timezone shift)
+// and formatted identically on server and client.
+export const formatDate = (value) => {
+  if (!value) return '';
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const date = match ? new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])) : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date);
+};

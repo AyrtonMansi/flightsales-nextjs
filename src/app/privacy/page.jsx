@@ -1,12 +1,12 @@
-import PageShell from '@/components/PageShell';
 export const metadata = {
-  title: 'Privacy Policy | FlightSales.com.au',
-  description: 'Privacy Policy for FlightSales.com.au - Australia\'s aircraft marketplace'
+  title: 'Privacy Policy',
+  description: 'How FlightSales collects, uses and protects personal information.',
+  alternates: { canonical: '/privacy' },
 };
 
 export default function PrivacyPage() {
   return (
-    <PageShell initialPage="privacy"><article className="fs-legal-document"><div className="fs-container" style={{ maxWidth: 800, margin: '48px auto', padding: '0 24px' }}>
+    <article className="fs-legal-document"><div className="fs-container" style={{ maxWidth: 800, margin: '48px auto', padding: '0 24px' }}>
       <h1 style={{ fontSize: '32px', fontWeight: 800, marginBottom: '24px' }}>Privacy Policy</h1>
       <p style={{ color: 'var(--fs-gray-500)', marginBottom: '32px' }}>Last updated: August 2026</p>
 
@@ -90,6 +90,6 @@ export default function PrivacyPage() {
           This policy must be reviewed by Australian legal counsel against FlightSales' final production data flows, suppliers and commercial features before unrestricted public launch.
         </p>
       </div>
-    </div></article></PageShell>
+    </div></article>
   );
 }

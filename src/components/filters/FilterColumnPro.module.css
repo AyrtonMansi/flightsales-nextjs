@@ -1,5 +1,5 @@
 .rail {
-  --rail-pad: 18px;
+  --rail-pad: 8px;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -14,8 +14,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 66px;
-  padding: 12px var(--rail-pad);
+  min-height: 52px;
+  padding: 4px var(--rail-pad);
   background: color-mix(in srgb, var(--fs-white) 94%, transparent);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
@@ -23,18 +23,12 @@
 }
 
 .headerTitle {
-  font-size: 14px;
-  line-height: 1.2;
-  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: 650 17px/1.25 var(--fs-font);
   letter-spacing: -0.015em;
-}
-
-.headerCount {
-  margin-top: 3px;
-  color: var(--fs-ink-4);
-  font-size: 11.5px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
 }
 
 .clearButton,
@@ -63,7 +57,7 @@
 
 .sectionButton {
   width: 100%;
-  min-height: 58px;
+  min-height: 50px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -90,9 +84,9 @@
 }
 
 .sectionTitle {
-  font-size: 13px;
-  line-height: 1.25;
-  font-weight: 650;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 550;
   letter-spacing: -0.008em;
 }
 
@@ -124,7 +118,7 @@
   justify-content: center;
   border-radius: 999px;
   background: var(--fs-accent-50);
-  color: var(--fs-accent-700);
+  color: #155f90;
   font-size: 10.5px;
   line-height: 1;
   font-weight: 750;
@@ -133,12 +127,12 @@
 
 .chevron {
   color: var(--fs-ink-4);
-  transform: rotate(0deg);
+  transform: rotate(90deg);
   transition: transform 150ms var(--fs-ease-out), color 120ms ease;
 }
 
 .sectionOpen .chevron {
-  transform: rotate(90deg);
+  transform: rotate(-90deg);
   color: var(--fs-ink);
 }
 
@@ -153,13 +147,12 @@
 }
 
 .advancedLabel {
-  padding: 20px var(--rail-pad) 8px;
+  padding: 24px var(--rail-pad) 2px;
   color: var(--fs-ink-4);
   font-size: 10px;
   font-weight: 750;
   letter-spacing: .075em;
   text-transform: uppercase;
-  border-bottom: 1px solid var(--fs-line);
 }
 
 .sectionClear {
@@ -176,7 +169,7 @@
   min-height: 36px;
   padding: 7px 0;
   gap: 10px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .rail :global(.fs-fc-checkrow input[type="checkbox"]) {
@@ -233,14 +226,7 @@
   font-size: 11.5px;
 }
 
-@media (min-width: 769px) {
-  .rail {
-    border-left: 0;
-    border-right: 0;
-  }
-}
-
-@media (max-width: 768px) {
+@media (max-width: 960px) {
   .rail {
     --rail-pad: 20px;
   }
@@ -250,9 +236,17 @@
   }
 
   .sectionButton {
-    min-height: 62px;
+    min-height: 54px;
   }
 
+  .sectionTitle { font-size: 15px; }
+
+  .rail :global(.fs-fc-numfield input),
+  .rail :global(.fs-fc-checklist-search input) {
+    font-size: 16px;
+  }
+
+  .rail :global(.fs-fc-more), .sectionClear { min-height: 44px; }
   .sectionSummary {
     max-width: 230px;
   }
