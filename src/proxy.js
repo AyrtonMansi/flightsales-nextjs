@@ -16,6 +16,7 @@ export async function proxy(request) {
     return read && launchFile(path.slice('/prelaunch'.length)) ? NextResponse.next() : hidden();
   }
   if (read && path==='/operations/intake') return NextResponse.next();
+  if (path==='/api/webhooks/resend') return request.method==='POST' ? NextResponse.next() : hidden();
   // These entry points independently verify user, origin, MFA and purpose.
   if (['/api/buyer-alerts','/api/admin/intake','/api/cron/launch-delivery','/api/account','/api/reservations'].includes(path)) return NextResponse.next();
   if (read && launchFile(path) && !['/robots.txt','/index.html'].includes(path)) {

@@ -37,6 +37,7 @@ export async function GET(req) {
     operatorIdentity: Boolean(process.env.NEXT_PUBLIC_FS_ABN?.trim()),
     canonicalSite: Boolean(process.env.NEXT_PUBLIC_SITE_URL?.trim()),
     scheduledJobs: Boolean(env.CRON_SECRET?.trim()),
+    providerFeedback: Boolean(env.RESEND_WEBHOOK_SECRET?.trim()),
     transactionalEmail,
   };
   const ready = Object.values(checks).every(Boolean);

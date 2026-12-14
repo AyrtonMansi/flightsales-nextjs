@@ -19,6 +19,7 @@ same list for local use.
 | `NEXT_PUBLIC_SITE_URL` | Canonical origin for links, metadata and the sitemap, e.g. `https://flightsales.com.au` |
 | `CRON_SECRET` | Authenticates the scheduled jobs and the detailed health check. `openssl rand -hex 32` |
 | `RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`, `EMAIL_BCC_ADMIN` | Transactional email |
+| `RESEND_WEBHOOK_SECRET` | Production-only signed event handling. Complete [provider configuration](DELIVERY.md#provider-feedback) before sending |
 | `NEXT_PUBLIC_FS_ABN` | Shown in the footer and legal pages |
 
 ### Required in production — these fail closed
@@ -109,6 +110,7 @@ first. Each is idempotent and safe to re-run.
 | `2026_12_22_intake_business.sql` | Separate dealer approval for launch submissions |
 | `2026_12_23_delivery_summary.sql` | Staff-only seller email queue counts |
 | `2026_12_24_dealer_import.sql` | Transactional dealership check during bulk import |
+| `2026_12_25_mail_outcomes.sql` | Restricted delivery events, mailbox holds and buyer request checks |
 
 There is no migration ledger in the database. If you are unsure whether a
 file has been applied, re-run it. After the last migration, run the read-only checks
