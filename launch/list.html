@@ -34,8 +34,14 @@
         <p>Your original stays in place until you submit. Submitting replaces it and sends the changes for review.</p>
         <button type="button" class="plain" id="cancel-edit">Cancel editing</button>
       </div>
-      <div class="draft-resume"><button type="button" class="plain" id="draft-restore" hidden>Resume draft</button>
-          <button type="button" class="plain" id="draft-delete" hidden>Delete saved copy</button></div>
+      <div class="draft-resume" hidden>
+        <button type="button" class="plain" id="draft-restore">Resume draft</button>
+        <button type="button" class="plain" id="draft-delete">Delete saved copy</button>
+      </div>
+      <div class="draft-resume" hidden>
+        <button type="button" class="plain" id="other-draft-restore">Resume draft</button>
+        <button type="button" class="plain" id="other-draft-delete">Delete saved copy</button>
+      </div>
       <ol id="list-steps" aria-label="Listing progress">
         <li aria-current="step">Rego</li><li>Aircraft</li><li>Hours</li><li>Sale</li><li>Photos</li><li>Review</li>
       </ol>

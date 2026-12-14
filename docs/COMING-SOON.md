@@ -5,7 +5,7 @@ The integrated deployment serves the public landing page, seller flow and approv
 ## Seller journey
 
 1. Open `/list.html`. Start without an account. The six steps cover rego, aircraft, hours, sale, photos and review. Skip lookup for manual entry. A valid registration is needed for moderation. Check [CASA maintenance](CASA.md) before release.
-2. Saving a draft stores one local copy per browser profile, origin and account. Save explicitly before switching tabs for sign-in. Resume on the same device and hostname. Do not use a shared device. Clearing site data loses drafts. Consent must be given on submission.
+2. Saving a draft stores one local copy per browser profile, origin and account. A draft saved while signed out stays separate from an existing signed-in draft. On return choose which one to resume. Save explicitly before switching tabs for sign-in. Resume on the same device and hostname. Do not use a shared device. Clearing site data loses drafts. Consent must be given on submission.
 3. Sign in by email on the same browser and host. Business accounts require an active ABN. Verification of the business and approval of the public dealer badge are separate decisions.
 4. Confirm authority, review the details and submit. A free listing is secured only after the server confirms the reservation and returns a reference. Drafts and email links do not count. No payment or card is required. Retry a failed upload from the same form. Check **Manage my listings** before starting over.
 5. Review, edit, withdraw, mark sold or confirm availability there. Edits take effect only once the new upload completes. Resubmission requires review. An approved seller must reconfirm within 48 hours before opening.

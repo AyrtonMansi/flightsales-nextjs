@@ -442,6 +442,79 @@ test('a seller can prepare photos offline, sign in later and recover the draft w
   assert.deepEqual(api.errors,[]);
 });
 
+test('a returning seller can recover the signed-out aircraft and photos alongside an older signed-in draft', async t=>{
+  const api=mockService();
+  await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>api.server.close());
+  const origin='http://127.0.0.1:'+api.server.address().port;
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const context=await browser.newContext({viewport:{width:320,height:760},serviceWorkers:'block'});
+  context.setDefaultTimeout(6000);
+  context.on('page',tab=>tab.on('pageerror',e=>api.errors.push(e)));
+  let page=await context.newPage();
+  let signedIn=true;
+  await context.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin) return route.abort();
+    if(!signedIn && url.pathname==='/api/account') return route.fulfill({json:{siteKey:true}});
+    return route.continue();
+  });
+  const find=selector=>page.locator(selector);
+  const next=()=>find('#list-next').click();
+  await page.goto(origin+'/list.html');
+  await find('[name=rego]').fill('VH-OLD');
+  await find('#draft-save').click();
+  await find('#draft-restore').waitFor();
+
+  signedIn=false;
+  await page.reload();
+  await find('#wizard').waitFor();
+  assert.equal(await find('#draft-restore').isVisible(),false);
+  await find('[name=rego]').fill('VH-NEW');
+  await find('#manual').click();
+  await find('[name=manufacturer]').fill('Cessna');
+  await find('[name=model]').fill('182');
+  await find('[name=year]').fill('2008');
+  await find('[name=category]').selectOption('Single Engine Piston');
+  await next();
+  await find('[name=condition]').selectOption('Pre-Owned');
+  await find('[name=ttaf]').fill('123.45');
+  await next();
+  await find('[name=city]').fill('Brisbane');
+  await find('[name=state]').selectOption('QLD');
+  await find('[name=price]').fill('210000');
+  await find('[name=description]').fill('Second synthetic aircraft for draft recovery.');
+  await next();
+  await find('#list-files').setInputFiles(await syntheticPhoto(page,900));
+  await find('#chosen-photos img').waitFor();
+  await next();
+  await page.getByRole('button',{name:'Save and sign in'}).click();
+  await find('#sign-in').waitFor();
+
+  // The email link opens in a new tab in the same browser.
+  signedIn=true;
+  page=await context.newPage();
+  await page.goto(origin+'/list.html');
+  await find('#draft-restore').waitFor();
+  assert.equal(await page.getByRole('button',{name:/^Resume/}).count(),2);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+  await page.getByRole('button',{name:/Resume signed-out draft/}).click();
+  await find('#review-photos img').evaluate(img=>img.decode());
+  assert.equal(await find('[name=rego]').inputValue(),'VH-NEW');
+  assert.equal(await find('[name=authority]').isChecked(),false);
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:/Delete signed-out draft/}).click();
+  await page.getByText(/Saved copy deleted/).waitFor();
+  await page.reload();
+  await find('#draft-restore').waitFor();
+  assert.equal(await page.getByRole('button',{name:/^Resume/}).count(),1);
+  await find('#draft-restore').click();
+  assert.equal(await find('[name=rego]').inputValue(),'VH-OLD');
+  assert.equal(api.begins.length,0);
+  assert.deepEqual(api.errors,[]);
+});
+
 test('registration suggestions use the first character only, can be corrected and fall back gracefully',async t=>{
   const api=mockService();
   await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));

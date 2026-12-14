@@ -342,10 +342,9 @@
 
   // Drafts are opt-in and local to this browser. Never store session tokens or consent.
   const draftNote = byId('draft-message');
-  const restore = byId('draft-restore');
-  const remove = byId('draft-delete');
+  const draftRows = [...form.querySelectorAll('.draft-resume')];
   const ownerKey = () => window.launchSeller?.sellerId || 'guest';
-  let savedKey, savedVersion, available, writing = false;
+  let savedKey, savedVersion, available = [], writing = false, draftRead = 0;
 
   function storeDraft(action, key, value, version) {
     return new Promise((resolve, reject) => {
@@ -370,19 +369,31 @@
     });
   }
   async function refreshDrafts() {
-    const current = session, key = ownerKey();
-    restore.hidden = remove.hidden = true;
-    available = null;
+    const read = ++draftRead, key = ownerKey();
+    for (const row of draftRows) row.hidden = true;
+    available = [];
     try {
-      const own = await storeDraft('read', key);
-      const draft = own || (key !== 'guest' && await storeDraft('read', 'guest'));
-      if (current !== session || key !== ownerKey() || !draft) return;
-      available = draft;
-      restore.hidden = remove.hidden = false;
-      restore.textContent = 'Resume ' + (draft.key === 'guest' ? 'device ' : '') + 'draft · ' +
-        new Date(draft.time).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
+      // A seller may have started another aircraft before opening their sign-in link.
+      const keys = key === 'guest' ? [key] : [key, 'guest'];
+      const drafts = await Promise.all(keys.map(k => storeDraft('read', k)));
+      if (read !== draftRead || key !== ownerKey()) return;
+      available = drafts.filter(Boolean).sort((a,b) => b.time - a.time);
+      available.forEach((draft,index) => {
+        const row = draftRows[index];
+        const [restore,remove] = row.querySelectorAll('button');
+        const guest = draft.key === 'guest';
+        const label = available.length === 2 ? (guest ? 'signed-out draft' : 'signed-in draft') :
+          (guest ? 'device draft' : 'draft');
+        const date = document.createElement('time');
+        date.dateTime = new Date(draft.time).toISOString();
+        date.textContent = new Date(draft.time).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
+        restore.replaceChildren('Resume ' + label, date);
+        remove.textContent = available.length === 2 ? 'Delete' : 'Delete saved copy';
+        remove.setAttribute('aria-label', available.length === 2 ? 'Delete ' + label : 'Delete saved copy');
+        row.hidden = false;
+      });
     } catch {
-      draftNote.textContent = 'This browser cannot access saved drafts. Keep this tab open.';
+      if (read === draftRead) draftNote.textContent = 'This browser cannot access saved drafts. Keep this tab open.';
     }
   }
   window.addEventListener('launch:ready', refreshDrafts);
@@ -418,10 +429,14 @@
     if (processing || writing || sending || !confirm('Discard unsaved changes and return to a blank form? Your submitted listing will stay as it is.')) return;
     restart();
   };
-  restore.onclick = () => {
-    if (!available || writing || sending || processing) return;
+  draftRows.forEach((row,index) => {
+    const [restore,remove] = row.querySelectorAll('button');
+    restore.onclick = () => restoreDraft(available[index]);
+    remove.onclick = () => deleteDraft(available[index]);
+  });
+  function restoreDraft(draft) {
+    if (!draft || writing || sending || processing) return;
     if (hasWork() && !confirm('Replace your current work with the saved draft?')) return;
-    const draft = available;
     clearDraft();
     savedKey = draft.key;
     savedVersion = draft.version;
@@ -429,20 +444,29 @@
     for (const [name,value] of (draft.suggestions || [])) if (identityFields.includes(name)) suggestions.set(name,value);
     loadForm(draft.values,draft.photos,draft.revisionOf,Math.min(5, draft.step || 0));
     draftNote.textContent = 'Draft restored. Check your details and photos before submitting.';
-  };
-  remove.onclick = async () => {
-    if (!available || writing || processing || sending || !confirm('Delete the saved draft from this browser? The open form will stay as it is.')) return;
+  }
+  async function deleteDraft(draft) {
+    if (!draft || writing || processing || sending) return;
+    const label = draft.key === 'guest' ? 'signed-out' : 'signed-in';
+    if (!confirm('Delete the ' + label + ' draft from this browser? The open form will stay as it is.')) return;
+    const current = session;
+    writing = true;
     try {
-      await storeDraft('delete', available.key, undefined, available.version);
-      savedKey = savedVersion = null;
+      await storeDraft('delete', draft.key, undefined, draft.version);
+      if (current !== session) return;
+      if (savedKey === draft.key) savedKey = savedVersion = null;
       draftNote.textContent = 'Saved copy deleted from this browser.';
-    } catch { draftNote.textContent = 'The saved copy may have changed in another tab. Check before retrying.'; }
-    await refreshDrafts();
-  };
+    } catch {
+      if (current === session) draftNote.textContent = 'The saved copy may have changed in another tab. Check before retrying.';
+    } finally {
+      writing = false;
+      await refreshDrafts();
+    }
+  }
   async function saveDraft() {
     if (writing || sending || processing) return;
     const key = savedKey || ownerKey();
-    const existing = available?.key === key ? available : null;
+    const existing = available.find(draft => draft.key === key);
     if (existing && !savedVersion && !confirm('Replace the previous saved draft on this device?')) return;
     const current = session;
     writing = true;

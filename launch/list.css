@@ -78,7 +78,14 @@ footer.wide { border-top: 1px solid var(--line); }
 .draft-controls p { width:100%; color:var(--muted); font-size:13px; line-height:1.55; margin-top:8px; }
 #draft-message:not(:empty) { font-size:15px; font-weight:600; color:#16597e; }
 
-.draft-resume:has(button:not([hidden])) { display:flex; align-items:center; flex-wrap:wrap; gap:0 20px; margin:0 0 18px; }
+.draft-resume { display:flex; align-items:center; justify-content:space-between; gap:14px; border-bottom:1px solid var(--line); }
+.draft-resume:not([hidden]) ~ #list-steps { margin-top:18px; }
+.draft-resume .plain:first-child { display:block; color:#155a84; padding:8px 0; }
+.draft-resume .plain:last-child { flex:none; color:#66342d; }
+.draft-resume time { color:var(--muted); font-size:13px; margin-left:10px; font-weight:400; }
+@media(max-width:480px) {
+  .draft-resume time { display:block; margin:3px 0 0; }
+}
 #account:has(>details:only-child) { padding:0 17px; border:0; border-radius:13px; }
 #account>details:only-child summary { padding:13px 0; color:#1f526e; font-size:14px; line-height:1.5; }
 #account>details:only-child[open] { padding-bottom:12px; }
