@@ -37,6 +37,7 @@ function mock(t, config = {}) {
   const original = process.env
   process.env = {
     VERCEL_ENV: 'production',
+    RATELIMIT_PEPPER: require('node:crypto').randomUUID(),
     NEXT_PUBLIC_SUPABASE_URL: 'https://db.invalid',
     NEXT_PUBLIC_SUPABASE_ANON_KEY: 'example-anon',
     SUPABASE_SERVICE_ROLE_KEY: 'example-server',
@@ -353,6 +354,11 @@ test('the limiter uses a hashed user key and fails closed', async t => {
   assert.ok(!calls[1].body.includes(owner))
   config.pipeline = [{error:'failed'}]
   await reject(503, 'unavailable', begin)
+  delete process.env.RATELIMIT_PEPPER
+  const before = calls.filter(c => c.url.origin === 'https://redis.invalid').length
+  await reject(503, 'unavailable', begin)
+  assert.equal(calls.filter(c => c.url.origin === 'https://redis.invalid').length, before)
+  process.env.RATELIMIT_PEPPER = require('node:crypto').randomUUID()
   delete process.env.UPSTASH_REDIS_REST_URL
   await reject(503, 'unavailable', begin)
   assert.ok(calls.every(c => !c.path.startsWith('/rest/')))

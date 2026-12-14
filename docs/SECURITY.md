@@ -138,11 +138,22 @@ These need access the repository does not have.
    file does not remove it from git history, so treat those values as
    public:
    - set a new `CRON_SECRET` (`openssl rand -hex 32`) and a new
-     `SITE_PASSWORD` in Vercel, then redeploy;
+     `SITE_PASSWORD` in Vercel after explicit approval. Combine the approved
+     changes for a single production redeployment.
    - delete `INTERNAL_API_TOKEN` from Vercel if it is still set (no code
      reads it);
-   - rotate the Supabase service-role key as a precaution and review
-     `admin_audit` for actions you do not recognise.
+   - Identify the key type in the Supabase dashboard under Project Settings
+     → API Keys. Follow the [current Supabase rotation process](https://supabase.com/docs/guides/security/rotate-leaked-api-keys).
+     With specific approval, create a new server-only secret key. Update
+     `SUPABASE_SERVICE_ROLE_KEY` in the approved production environment. If
+     replacing a legacy service role, also migrate all remaining legacy
+     clients, including `NEXT_PUBLIC_SUPABASE_ANON_KEY`, to the corresponding
+     [publishable and secret keys](https://supabase.com/docs/guides/getting-started/api-keys).
+     Check consumers, webhooks and any other services. Verify all affected
+     applications after redeployment. Get separate approval before retiring
+     the old key or disabling legacy keys. The legacy pair is coupled.
+     Seek a separate signing-key plan if the legacy secret was compromised.
+     Review `admin_audit` with the owner using authorised access.
 
    Before a sale or a wider code share, also consider rewriting history (or
    starting the buyer's copy from a squashed commit) so the old values are

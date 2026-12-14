@@ -1,7 +1,7 @@
 'use strict';
 // Standalone pre-launch function. No seller cookies, auth user, marketing list
 // import or bulk send. Keep this route available for withdrawals after launch.
-const { createHash, randomBytes } = require('node:crypto');
+const { createHash, createHmac, randomBytes } = require('node:crypto');
 const env = process.env;
 const hosts = new Set(['flightsales.com.au', 'www.flightsales.com.au']);
 const sources = new Set(['plane_sales','aus_flying','light_aircraft','aviation_trader','aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct']);
@@ -30,7 +30,7 @@ async function database(operation, args = {}) {
 function checkConfig() {
   if (env.BUYER_ALERTS_ENABLED !== 'true' ||
     !['RESEND_API_KEY','NEXT_PUBLIC_TURNSTILE_SITE_KEY','TURNSTILE_SECRET_KEY',
-      'UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY'].every(k => env[k]) ||
+      'UPSTASH_REDIS_REST_URL','UPSTASH_REDIS_REST_TOKEN','NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','RATELIMIT_PEPPER'].every(k => env[k]?.trim()) ||
     !/^FlightSales <[a-zA-Z0-9._+-]+@flightsales[.]com[.]au>$/.test(env.EMAIL_FROM || '') ||
     !/^[a-zA-Z0-9._+-]+@flightsales[.]com[.]au$/.test(env.EMAIL_REPLY_TO || '')) unavailable();
 }
@@ -45,7 +45,7 @@ async function verify(challenge, host, email) {
   if (human?.success !== true || human.hostname !== host || human.action !== 'buyer_launch') fail(400, 'challenge');
 
   // Only verified challenges reach these counters. No address or IP in Redis.
-  const buckets = ['fs:buyer:requests', 'fs:buyer:' + digest(email)];
+  const buckets = ['fs:buyer:requests', 'fs:buyer:' + createHmac('sha256',env.RATELIMIT_PEPPER).update(email).digest('hex')];
   const limits = await call(env.UPSTASH_REDIS_REST_URL + '/pipeline', {
     headers:{ 'Content-Type':'application/json', Authorization:'Bearer ' + env.UPSTASH_REDIS_REST_TOKEN },
     body:JSON.stringify(buckets.flatMap(key => [['INCR', key], ['EXPIRE', key, 86400, 'NX']]))

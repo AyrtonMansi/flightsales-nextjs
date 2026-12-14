@@ -1,6 +1,6 @@
 // Pre-launch email sign-in. All auth credentials remain in server requests or
 // secure, first-party HttpOnly cookies. The browser never needs a database key.
-const {createHash, randomBytes} = require('node:crypto');
+const {createHash, createHmac, randomBytes} = require('node:crypto');
 const SESSION = '__Host-fs-launch', VERIFIER = '__Host-fs-proof';
 const hosts = new Set(['flightsales.com.au', 'www.flightsales.com.au']);
 const sources = new Set(['plane_sales','aus_flying','light_aircraft','aviation_trader','aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct']);
@@ -37,7 +37,7 @@ async function backend(path,options={}) {
 }
 async function throttle(key,limit) {
   // Keys cover only successful human checks and verified account UUIDs.
-  const bucket = 'fs:launch:'+digest(key);
+  const bucket = 'fs:launch:'+createHmac('sha256',env.RATELIMIT_PEPPER).update(key).digest('base64url');
   const r=await call(env.UPSTASH_REDIS_REST_URL+'/pipeline',{
     method:'POST',headers:{Authorization:'Bearer '+env.UPSTASH_REDIS_REST_TOKEN,'Content-Type':'application/json'},
     body:JSON.stringify([['INCR',bucket],['EXPIRE',bucket,600,'NX']])
@@ -117,7 +117,7 @@ module.exports=async function handler(req,res) {
       if(access) await backend('/auth/v1/logout?scope=local',{method:'POST',token:access}).catch(()=>{});
       return send(200,{signedOut:true});
     }
-    if (!['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','TURNSTILE_SECRET_KEY','NEXT_PUBLIC_TURNSTILE_SITE_KEY','UPSTASH_REDIS_REST_TOKEN','UPSTASH_REDIS_REST_URL'].every(k=>env[k])) failure(503,'unavailable');
+    if (!['NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_SERVICE_ROLE_KEY','TURNSTILE_SECRET_KEY','NEXT_PUBLIC_TURNSTILE_SITE_KEY','UPSTASH_REDIS_REST_TOKEN','UPSTASH_REDIS_REST_URL','RATELIMIT_PEPPER'].every(k=>env[k]?.trim())) failure(503,'unavailable');
     if (req.method==='GET') {
       if (access) {
         try {return send(200,{user:await account(access),...await intakeMode()});}

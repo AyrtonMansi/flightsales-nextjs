@@ -116,7 +116,7 @@ function load(file,imports={}) {
   const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText
   const mod={exports:{}}
   const config={NEXT_PUBLIC_SUPABASE_URL:base,NEXT_PUBLIC_SUPABASE_ANON_KEY:anonKey,SUPABASE_SERVICE_ROLE_KEY:serviceKey,
-    UPSTASH_REDIS_REST_URL:'https://throttle.invalid',UPSTASH_REDIS_REST_TOKEN:crypto.randomUUID()}
+    UPSTASH_REDIS_REST_URL:'https://throttle.invalid',UPSTASH_REDIS_REST_TOKEN:crypto.randomUUID(),RATELIMIT_PEPPER:crypto.randomUUID()}
   new vm.Script(code,{filename:file}).runInNewContext({
     module:mod,exports:mod.exports,process:{env:config},fetch:localFetch,URL,URLSearchParams,Request,Response,Headers,Buffer,AbortSignal,
     require:id=>{if(id==='node:crypto')return crypto;assert(Object.hasOwn(imports,id));return imports[id]},

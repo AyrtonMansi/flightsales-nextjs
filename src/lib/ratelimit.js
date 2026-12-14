@@ -76,7 +76,10 @@ export async function rateLimit(
   { limit = 10, windowMs = 60 * 60 * 1000, failClosed = true } = {},
 ) {
   const key = privateKey(id);
-  const distributed = await upstashTake(key, limit, windowMs);
+  // Preserve the local fallback for explicitly low-risk requests. Never
+  // send unkeyed IP or account digests to the shared backend in production.
+  const missingPepper = process.env.NODE_ENV === 'production' && !process.env.RATELIMIT_PEPPER?.trim();
+  const distributed = missingPepper ? null : await upstashTake(key, limit, windowMs);
   if (distributed) return distributed;
 
   if (process.env.NODE_ENV === 'production' && failClosed) {

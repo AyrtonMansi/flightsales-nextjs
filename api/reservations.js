@@ -137,8 +137,8 @@ function credential(req) {
 
 async function throttle(actor, res) {
   const { UPSTASH_REDIS_REST_URL: url, UPSTASH_REDIS_REST_TOKEN: token, RATELIMIT_PEPPER: pepper } = process.env
-  if (!url || !token || !url.startsWith('https://')) fail()
-  const hash = pepper ? createHmac('sha256', pepper) : createHash('sha256')
+  if (!url || !token || !pepper?.trim() || !url.startsWith('https://')) fail()
+  const hash = createHmac('sha256', pepper)
   const key = 'fs:launch:' + hash.update(actor).digest('hex')
   const response = await fetch(url.replace(/\/$/, '') + '/pipeline', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000),

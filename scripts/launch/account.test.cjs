@@ -18,6 +18,7 @@ const env = process.env = {
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: dummy(),
   UPSTASH_REDIS_REST_URL: 'https://redis.invalid',
   UPSTASH_REDIS_REST_TOKEN: dummy(),
+  RATELIMIT_PEPPER: dummy(),
   ABR_GUID: dummy(),
 }
 const handler = require('../../api/account.js')
@@ -130,6 +131,9 @@ test('preview, wrong host, cross-origin requests, wrong type and oversized bodie
   env.VERCEL_ENV = 'preview'
   try { await denied(503, 'preview', start) } finally { env.VERCEL_ENV = 'production' }
   await denied(503, 'preview', start, '', { host: 'other.invalid' })
+  const configured = env.RATELIMIT_PEPPER
+  delete env.RATELIMIT_PEPPER
+  try { await denied(503, 'unavailable', start) } finally { env.RATELIMIT_PEPPER = configured }
   await denied(403, 'forbidden', start, '', { origin: undefined })
   await denied(403, 'forbidden', {action:'logout'}, session, { origin: 'https://other.invalid' })
   await denied(400, 'invalid_request', start, '', { 'content-type': 'text/plain' })

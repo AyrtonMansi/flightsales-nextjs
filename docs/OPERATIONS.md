@@ -169,9 +169,12 @@ and suppression checks. Plan sufficient worker frequency before intake.
 
 ## Monitoring
 
-- Once the market is open, `GET /api/health` returns `{ ok, status }` and a 503 when a dependency is
-  down. With `Authorization: Bearer $CRON_SECRET` it also returns the result
-  of each check. Point an uptime monitor at it.
+- Once the market is open, `GET /api/health` checks configuration. It returns
+  503 for missing required settings, missing `ABR_GUID` or disabled or invalid
+  transactional mail. Only authenticated scheduler requests receive the
+  per-check booleans. This probe does not send mail, write data or prove
+  provider availability. Verify those journeys with separate authorised tests.
+  While closed, use a stage-specific monitor because the proxy hides health.
 - Vercel function logs carry server errors, prefixed by route
   (`[enquiries]`, `[contact]`, …).
 - `admin_audit` records every admin action with before and after values and

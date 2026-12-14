@@ -12,7 +12,7 @@ const host = 'flightsales.com.au'
 const origin = 'https://' + host
 const original = process.env
 const env = process.env = {
-  VERCEL_ENV:'production', BUYER_ALERTS_ENABLED:'true',
+  VERCEL_ENV:'production', BUYER_ALERTS_ENABLED:'true', RATELIMIT_PEPPER:dummy(),
   NEXT_PUBLIC_SUPABASE_URL:'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY:dummy(),
   UPSTASH_REDIS_REST_URL:'https://redis.invalid', UPSTASH_REDIS_REST_TOKEN:dummy(),
   NEXT_PUBLIC_TURNSTILE_SITE_KEY:dummy(), TURNSTILE_SECRET_KEY:dummy(),
@@ -99,7 +99,7 @@ test('preview, static, wrong host, cross-origin and malformed input fail before 
 test('require approved activation, provider and database readiness before inviting signup', async t => {
   const config = {}
   const {calls} = mock(t,config)
-  for (const k of ['BUYER_ALERTS_ENABLED','EMAIL_FROM','EMAIL_REPLY_TO','RESEND_API_KEY','UPSTASH_REDIS_REST_TOKEN',
+  for (const k of ['RATELIMIT_PEPPER','BUYER_ALERTS_ENABLED','EMAIL_FROM','EMAIL_REPLY_TO','RESEND_API_KEY','UPSTASH_REDIS_REST_TOKEN',
     'NEXT_PUBLIC_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','NEXT_PUBLIC_TURNSTILE_SITE_KEY','TURNSTILE_SECRET_KEY']) {
     const old = env[k]
     delete env[k]
@@ -180,6 +180,8 @@ test('management requires explicit POST with the right proof and survives a disa
   const config = {}
   const {calls,emails} = mock(t,config)
   const old = env.RESEND_API_KEY
+  const configured = env.RATELIMIT_PEPPER
+  delete env.RATELIMIT_PEPPER
   delete env.RESEND_API_KEY
   env.BUYER_ALERTS_ENABLED = 'false'
   try {
@@ -201,6 +203,7 @@ test('management requires explicit POST with the right proof and survives a disa
   } finally {
     env.BUYER_ALERTS_ENABLED = 'true'
     env.RESEND_API_KEY = old
+    env.RATELIMIT_PEPPER = configured
   }
 })
 
