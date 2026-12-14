@@ -41,7 +41,7 @@ function OpsCard({ label, value, description, action, onClick, tone = 'neutral' 
   );
 }
 
-const AdminPage = ({ user, setPage, signOut }) => {
+const AdminPage = ({ user, signOut }) => {
   const [activeTab, setActiveTab] = useState('overview');
   const [revision,refresh] = useState(0);
   const [counts,setCounts] = useState({});
@@ -81,7 +81,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
               <p className="fs-dash-hero-sub">{counts.error ? 'Queue counts unavailable' : counts.reports == null ? 'Loading queues…' : totalAttention ? `${totalAttention} item${totalAttention === 1 ? '' : 's'} need attention` : 'No outstanding review queues'}</p>
             </div>
           </div>
-          <button className="fs-dash-hero-signout" onClick={async () => { await signOut(); setPage('home'); }}>Sign out</button>
+          <button className="fs-dash-hero-signout" onClick={signOut}>Sign out</button>
         </div>
       </section>
 

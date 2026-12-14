@@ -140,28 +140,32 @@ export default function AppProvider({ children, footer = null }) {
     router.push(role === 'admin' ? '/admin' : '/dashboard');
   }, [router, authUser]);
 
-  // While a sign-out is in flight the account guard below must stand down:
-  // the page that triggered it sends the visitor home, and a competing
-  // redirect to /login would win the race.
-  const signingOut = useRef(false);
+  // Suppress the login redirect only while leaving the current workspace.
+  // A sign-out from a public page must never suppress a later Back navigation.
+  const leavingWorkspace = useRef(null);
   const handleSignOut = useCallback(async () => {
-    signingOut.current = true;
-    setDemoUser(null);
+    if (leavingWorkspace.current) return;
+    if (page === 'dashboard' || page === 'admin') leavingWorkspace.current = page;
+    setToast(null);
     try {
-      if (signOut) await signOut();
-    } finally {
-      if (page === 'dashboard' || page === 'admin') router.replace('/');
+      if (authUser) await signOut();
+      setDemoUser(null);
+    } catch {
+      leavingWorkspace.current = null;
+      setToast('Could not sign out. Check your connection and try again.');
+      return;
     }
-  }, [signOut, page, router]);
+    if (leavingWorkspace.current === page) router.replace('/');
+  }, [authUser, signOut, page, router]);
   useEffect(() => {
-    if (page !== 'dashboard' && page !== 'admin') signingOut.current = false;
+    if (leavingWorkspace.current !== page) leavingWorkspace.current = null;
   }, [page]);
 
   // Account-area guards. Run as effects (never during render) and only once
   // the session and role are known, so a signed-in admin is not bounced
   // through the wrong dashboard while their profile loads.
   useEffect(() => {
-    if (!sessionReady || signingOut.current || unavailable) return;
+    if (!sessionReady || leavingWorkspace.current === page || unavailable) return;
     if (page === 'dashboard') {
       if (!effectiveUser) {
         const next = dashboardPath(new URLSearchParams(window.location.search).get('tab'));
