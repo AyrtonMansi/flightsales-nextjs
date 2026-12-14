@@ -613,7 +613,10 @@ test('a signed-in save claims only the resumed guest draft and rolls back both s
   await owner.getByText(/Draft saved in this browser/).waitFor();
   assert.deepEqual(await slots(), {[seller.id]:'VH-NEW'});
   await owner.locator('#logout').press('Enter');
-  await owner.locator('#account .account-row button').waitFor();
+  // Both states have an account-row button. Wait for the signed-out panel,
+  // so a slow logout cannot satisfy this assertion with “Signing out…”.
+  await owner.locator('#account').getByRole('button', {name:'Sign in', exact:true}).waitFor();
+  assert.equal(signedOut, true);
   assert.equal(await owner.locator('[name=rego]').inputValue(), '');
   assert.equal(await owner.locator('#draft-restore').isVisible(), false);
   assert.equal(api.begins.length, 0);
