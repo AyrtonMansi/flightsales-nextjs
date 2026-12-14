@@ -48,8 +48,8 @@ function fixture(options = {}) {
       const query = {
         select() { return query }, eq() { return query }, gt() { return query }, gte() { return query },
         lt() { return query }, order() { return query }, abortSignal() { return query },
-        update(patch) { writes.push({ table, patch }); return query },
-        insert(patch) { writes.push({ table, patch }); return query },
+        update(patch) { options.onLog?.(); writes.push({ table, patch }); return query },
+        insert(patch) { options.onLog?.(); writes.push({ table, patch }); return query },
         delete() { writes.push({ table, remove: true }); return query },
         single() { return { data: { id: id(999) } } },
         then(resolve) { resolve({ count: options.count ?? 1 }) },
@@ -74,7 +74,8 @@ function fixture(options = {}) {
     const exports = {}
     compiled.get(file).runInNewContext({
       exports, process: { env }, Response, AbortSignal, URLSearchParams, crypto,
-      setTimeout: fn => setImmediate(fn),
+      Date: options.clock || Date,
+      setTimeout: (fn, delay) => { options.sleep?.(delay); setImmediate(fn) },
       require: name => load(name.startsWith('.') ? path.posix.join(path.posix.dirname(file), name) : name),
       async fetch(url, config) {
         const index = requests.push({ url, config })
@@ -186,6 +187,62 @@ test('a transport timeout, a lost write and a replacement lease preserve one pro
   assert.equal(completed.args.receipt, 'mock-1')
 })
 
+test('retrying a lost receipt never makes a second provider request or counts a stale lease', async () => {
+  for (const confirmed of [true, false]) {
+    let writes = 0
+    const f = fixture({ env: enabled, jobs: [job()], rpc(name) {
+      if (name === 'fs_finish_launch_delivery') {
+        if (++writes === 1) throw new Error('connection lost')
+        return { data: confirmed }
+      }
+    } })
+    const { status, body } = await f.run()
+    assert.equal(f.requests.length, 1)
+    const completion = f.calls.filter(c => c.name === 'fs_finish_launch_delivery')
+    assert.equal(completion.length, 2)
+    assert.deepEqual(completion[0].args, completion[1].args)
+    assert.equal(completion[1].args.receipt, 'mock-1')
+    assert.equal(status, confirmed ? 200 : 503)
+    assert.equal(body.sent, confirmed ? 1 : 0)
+  }
+})
+
+test('a claim just before 30 seconds reserves time to finish even with a lost receipt', async () => {
+  for (const accepted of [true, false]) {
+    let elapsed = 29999, writes = 0
+    const f = fixture({
+      env: enabled, jobs: [job()],
+      clock: class extends Date {
+        constructor() { super(0) }
+        static now() { return elapsed }
+      },
+      sleep(ms) { elapsed += ms },
+      onLog() { elapsed += 2000 },
+      rpc(name) {
+        if (name === 'fs_claim_launch_delivery') elapsed += 5000
+        if (name === 'fs_mailbox_allowed') elapsed += 3000
+        if (name === 'fs_finish_launch_delivery') {
+          elapsed += 5000
+          if (++writes === 1) return { error: 'connection lost' }
+        }
+      },
+      provider() {
+        elapsed += 5000
+        if (!accepted) throw new Error('timeout')
+        return Response.json({ id: 'accepted' })
+      },
+    })
+    const { body } = await f.run()
+    assert.equal(f.requests.length, 1)
+    assert.equal(writes, 2)
+    assert.equal(body.sent, accepted ? 1 : 0)
+    assert.equal(body.failed, accepted ? 0 : 1)
+    assert.equal(body.limitReached, true)
+    assert.equal(f.calls.at(-1).args.receipt, accepted ? 'accepted' : null)
+    assert.ok(elapsed <= 57000, 'reserve at least three seconds for the route to return')
+  }
+})
+
 test('malformed claim, unknown event, provider failure or lease mismatch never record success', async () => {
   for (const config of [
     { jobs: [{ ...job(), recipient: 'a,b@example.test' }] },
@@ -200,6 +257,7 @@ test('malformed claim, unknown event, provider failure or lease mismatch never r
     assert.equal(body.failed, 1)
     assert.equal(body.sent, 0)
     if (config.jobs) assert.equal(f.requests.length, 0)
+    if (config.rpc) assert.equal(f.calls.filter(c => c.name === 'fs_finish_launch_delivery').length, 1)
     if (config.provider) assert.equal(f.calls.find(c => c.name === 'fs_finish_launch_delivery').args.receipt, null)
   }
 })

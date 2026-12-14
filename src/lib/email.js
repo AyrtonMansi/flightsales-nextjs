@@ -48,9 +48,9 @@ async function updateLog(db, id, patch) {
 }
 
 /**
- * @param {{to:string, template:string, vars?:Record<string,unknown>, replyTo?:string, deliveryKey?:string}} options
+ * @param {{to:string, template:string, vars?:Record<string,unknown>, replyTo?:string, deliveryKey?:string, providerDeadline?:number}} options
  */
-export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey }) {
+export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey, providerDeadline = Infinity }) {
   const [programme, flag] = programmeFor(template);
   const { RESEND_API_KEY: apiKey, EMAIL_FROM: from, EMAIL_REPLY_TO: defaultReplyTo,
     NEXT_PUBLIC_SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: serviceKey } = process.env;
@@ -84,11 +84,17 @@ export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey 
   const body=JSON.stringify({from,to:[to],reply_to:replyTo||defaultReplyTo,
     subject:rendered.subject,html:rendered.html,text:rendered.text});
   let failure='transport';
+  const timeout = 5000;
   for(let attempt=0;attempt<3;attempt++) {
-    if(attempt) await new Promise(resolve=>setTimeout(resolve,250*2**attempt));
+    const delay = attempt ? 250 * 2 ** attempt : 0;
+    // Only start a request if the full provider timeout fits. Check again
+    // after backoff because a delayed timer can consume the remaining time.
+    if (Date.now() + delay + timeout > providerDeadline) { failure = 'deadline'; break; }
+    if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
+    if (Date.now() + timeout > providerDeadline) { failure = 'deadline'; break; }
     try {
       const res=await fetch(RESEND_ENDPOINT,{
-        method:'POST',body,redirect:'error',signal:AbortSignal.timeout(5000),
+        method:'POST',body,redirect:'error',signal:AbortSignal.timeout(timeout),
         headers:{Authorization:'Bearer '+apiKey,'Content-Type':'application/json','Idempotency-Key':key},
       });
       const result=await res.json().catch(()=>null);
