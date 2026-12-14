@@ -119,8 +119,8 @@
     control.onclick=onClick;
     return control;
   }
-  function nameOf({details:d}) {
-    return [d.year,d.manufacturer,d.model].join(' ')+(d.rego?' · '+d.rego:'');
+  function aircraftLabel({details,market}) {
+    return market || {title:[details.year,details.manufacturer,details.model].join(' '),rego:details.rego};
   }
   async function recover(row) {
     const hashes=row.details.photo_hashes;
@@ -139,12 +139,18 @@
   const outcomes={withdraw:'withdrawn',sold:'sold',confirm:'approved'};
   async function manage(row,operation,cursors,notice) {
     if(busy) return;
-    const prompts={
+    const transferred=row.stage==='transferred';
+    const prompts=transferred?{
+      confirm:'I confirm this aircraft is still available and the listing is accurate for when FlightSales reopens.',
+      sold:'Mark this aircraft as sold? It will stay off the market when FlightSales reopens.',
+      withdraw:'Withdraw this listing? It will stay archived when FlightSales reopens.'
+    }:{
       confirm:mode==='open'?'I confirm this aircraft is still available and accurate. Publish this listing now.':'I confirm this aircraft is still available, the details are accurate and I authorise FlightSales to publish it at launch.',
       sold:'Mark this aircraft as sold? It will be removed from the launch queue. This cannot be undone.',
       withdraw:'Withdraw this aircraft from launch? It will no longer be considered for publication. This cannot be undone.'
     };
-    if (operation!=='edit' && !confirm(nameOf(row)+'\n\n'+prompts[operation])) return;
+    const {title,rego}=aircraftLabel(row);
+    if (operation!=='edit' && !confirm([title,rego].filter(Boolean).join(' · ')+'\n\n'+prompts[operation])) return;
     setBusy(true);
     notice.textContent=operation==='edit'?'Recovering your photos…':'Updating your listing…';
     try {
@@ -155,6 +161,7 @@
         return;
       }
       const result=await request('reservations',{action:operation,id:row.id,
+        ...(transferred?{transferVersion:row.market.version}:{}),
         ...(operation==='confirm'?{attest:true}:{})});
       if (result.id!==row.id || result.review_state!==outcomes[operation]) throw new Error(why.unavailable);
       if (operation!=='confirm') window.dispatchEvent(new CustomEvent('launch:closed',{detail:row.id}));
@@ -169,8 +176,8 @@
   function receipt(row,cursors) {
     const item=document.createElement('li');
     const name=document.createElement('strong');
-    const {year,manufacturer,model,rego}=row.details;
-    name.textContent=[year,manufacturer,model].join(' ');
+    const {title,rego}=aircraftLabel(row);
+    name.textContent=title;
     if (rego) {
       const registration=document.createElement('span');
       registration.textContent=rego;
@@ -191,20 +198,27 @@
       withdrawn:'Withdrawn from launch', sold:'Sold'
     }[state] || 'Check with FlightSales for an update.';
     item.append(name,status,code);
-    if (state==='transferred' && mode==='paused' && row.review_state==='approved' && !active.needsAbn) {
-      const notice=document.createElement('p');
-      notice.setAttribute('role','status');
-      item.append(button('Reconfirm availability',()=>manage(row,'confirm',cursors,notice)),notice);
+    const paused=state==='transferred' && mode==='paused';
+    if (paused) {
+      const market=row.market;
+      status.textContent={
+        active:!market?.canConfirm?'Marketplace paused · Review needed before reopening':
+          recent?'Marketplace paused · Availability confirmed':'Marketplace paused · Please reconfirm availability.',
+        sold:'Sold',archived:'Archived · Off the market',expired:'Expired',
+        pending:'Awaiting review',rejected:'Changes requested'
+      }[market?.status] || 'Marketplace status unavailable. Refresh your listings to check again.';
+      if (market?.status!=='active' || !market.version || row.review_state!=='approved') return item;
     }
-    if (['pending','rejected','approved'].includes(state)) {
+    if (paused || ['pending','rejected','approved'].includes(state)) {
       const actions=document.createElement('div');
       actions.className='receipt-actions';
       const notice=document.createElement('p');
       notice.setAttribute('role','status');
       const add=(label,operation)=>actions.append(button(label,()=>manage(row,operation,cursors,notice)));
       if (!active.needsAbn) {
-        if(state==='approved') add(row.confirmed_at?'Reconfirm availability':'Confirm availability','confirm');
-        add('Edit listing','edit');
+        if (paused && row.market.canConfirm) add('Reconfirm availability','confirm');
+        if (state==='approved') add(row.confirmed_at?'Reconfirm availability':'Confirm availability','confirm');
+        if (!paused) add('Edit listing','edit');
       }
       add('Mark sold','sold');
       add('Withdraw','withdraw');

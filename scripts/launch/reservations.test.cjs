@@ -55,9 +55,10 @@ function mock(t, config = {}) {
     if (path === '/pipeline') return response(config.pipeline || [{ result: 1 }, { result: 1 }, { result: 60 }])
     if (path === '/rest/v1/profiles') return response(config.profiles || [profile])
     if (path === '/rest/v1/launch_reservations') return response(config.rows || [draft])
+    if (path === '/rest/v1/fs_transfer_receipts') return response(config.transfers || [], config.transferStatus)
     if (path.startsWith('/rest/v1/rpc/')) {
       if (config.rpcError) return response({ message: config.rpcError }, 400)
-      if (path.endsWith('/fs_intake_manage')) return response({ id: item, review_state: 'withdrawn', internal: 'private', ...config.managed })
+      if (path.endsWith('/fs_intake_manage') || path.endsWith('/fs_paused_seller')) return response({ id: item, review_state: 'withdrawn', internal: 'private', ...config.managed })
       return response({ id: item, stage: config.stage || (path.endsWith('begin') ? 'draft' : 'reserved'), internal: 'private' })
     }
     if (path.startsWith('/storage/v1/') && !options.method) return new Response(config.photo || image, {
@@ -194,8 +195,51 @@ test('private edits recover only the authenticated seller’s verified JPEG byte
   assert.ok(calls.every(c => !c.path.startsWith('/storage/')))
 })
 
+test('paused transfer receipts follow current ownership and never expose service-only fields', async t => {
+  const row = { ...submitted, stage: 'transferred', review_state: 'approved' }
+  const ad = { id: item, user_id: owner, title: 'Current aircraft', rego: 'VH-NEW', listing_status: 'active',
+    version: digest, can_confirm: true, hidden: 'private' }
+  const config = { rows: [row], transfers: [ad] }
+  const calls = mock(t, config)
+  const get = { auth: cookie, method: 'GET' }
+  const receipt = async () => (await run(undefined, get)).data.listings[0]
+  assert.deepEqual((await receipt()).market, { title: ad.title, rego: ad.rego, status: 'active',
+    version: digest, canConfirm: true })
+  assert.equal(calls.at(-1).url.searchParams.get('user_id'), 'eq.' + owner)
+  assert.equal(calls.at(-1).url.searchParams.get('id'), 'in.(' + item + ')')
+  for (const mismatch of [{ id: revision }, { user_id: revision }, { version: 'bad' }]) {
+    config.transfers = [{ ...ad, ...mismatch }]
+    await reject(503, 'unavailable', undefined, get)
+  }
+  config.transfers = []
+  assert.equal((await receipt()).market, undefined)
+  config.transferStatus = 404
+  assert.equal((await receipt()).market, undefined)
+})
+
+test('paused transfer actions require the current version and owner, with explicit reconfirmation', async t => {
+  const config = { rows: [{ ...submitted, stage: 'transferred', review_state: 'approved' }] }
+  const calls = mock(t, config)
+  const body = { id: item, transferVersion: digest }
+  await reject(409, 'reservation_conflict', { id: item, action: 'confirm', attest: true })
+  for (const invalid of [{ action: 'sold', transferVersion: '' }, { action: 'confirm' },
+    { action: 'withdraw', actor: revision }, { action: 'sold', attest: true }]) {
+    await reject(400, 'invalid_request', { ...body, ...invalid })
+  }
+  assert.ok(calls.every(c => !c.path.includes('/rpc/')))
+  for (const [operation, review_state] of [['confirm', 'approved'], ['withdraw', 'withdrawn'], ['sold', 'sold']]) {
+    config.managed = { review_state }
+    const result = await run({ ...body, action: operation, ...(operation === 'confirm' ? { attest: true } : {}) })
+    assert.deepEqual(result.data, { id: item, review_state })
+    assert.equal(calls.at(-1).path, '/rest/v1/rpc/fs_paused_seller')
+    assert.deepEqual(JSON.parse(calls.at(-1).body), { item, actor: owner, operation, expected_version: digest })
+  }
+  config.rpcError = 'reservation_conflict'
+  await reject(409, 'reservation_conflict', { ...body, action: 'sold' })
+})
+
 test('seller actions require explicit reconfirmation, use the current actor and verify the RPC result', async t => {
-  const config = {}
+  const config = { rows: [submitted] }
   const calls = mock(t, config)
   for (const invalid of [{ action: 'replace', replacement: revision }, { action: 'confirm' },
     { action: 'confirm', attest: 'true' }, { action: 'confirm', attest: false },

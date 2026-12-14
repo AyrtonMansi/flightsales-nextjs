@@ -73,6 +73,17 @@ function mockService({pageSize=20, interruptUpload=true, mode}={}) {
       if (['confirm','sold','withdraw'].includes(data.action)) {
         const row=receipts.find(r=>r.id===data.id);
         assert(row && !['sold','withdrawn'].includes(row.review_state));
+        if (row.stage==='transferred') {
+          if (mode!=='paused' || !row.market?.version || row.market.version!==data.transferVersion) {
+            return json({error:'reservation_conflict'},409);
+          }
+          if (data.action!=='confirm') {
+            row.market={...row.market,status:data.action==='sold'?'sold':'archived',version:null,canConfirm:false};
+            row.confirmed_at=null;
+            changes.push(data);
+            return json({id:row.id,review_state:data.action==='sold'?'sold':'withdrawn'});
+          }
+        }
         if (data.action==='confirm') {
           assert.equal(data.attest,true);
           assert.equal(row.review_state,'approved');
@@ -747,5 +758,66 @@ test('after opening, manage an existing free listing and keep the new intake for
   await page.locator('#cancel-edit').click();
   assert.equal(await page.locator('#wizard').isVisible(),false);
   assert.equal(api.begins.length,0);
+  assert.deepEqual(api.errors,[]);
+});
+
+test('paused transfers show the linked aircraft, require explicit choices and stop after sale or withdrawal',async t=>{
+  const api=mockService({mode:'paused'});
+  await new Promise(resolve=>api.server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>api.server.close());
+  const origin='http://127.0.0.1:'+api.server.address().port;
+  const browser=await chromium.launch();
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:320,height:740},serviceWorkers:'block'});
+  page.setDefaultTimeout(5000);
+  page.on('pageerror',e=>api.errors.push(e));
+  await page.route('**/*',r=>new URL(r.request().url()).origin===origin ? r.continue() : r.abort());
+  const add=(rego,market)=>{
+    const row={id:randomUUID(),stage:'transferred',review_state:'approved',details:{year:2000,manufacturer:'Old',model:'Ad',rego:'VH-OLD'},
+      market:market && {title:'2001 Cessna 182',rego,...market}};
+    api.receipts.push(row);
+    return row;
+  };
+  const current=add('VH-NOW',{status:'active',version:'a'.repeat(64),canConfirm:true});
+  const changed=add('VH-NEW',{status:'active',version:'b'.repeat(64),canConfirm:false});
+  add('VH-EXP',{status:'expired',version:null,canConfirm:false});
+  add('VH-OLD',null);
+  await page.goto(origin+'/list.html');
+  const list=page.locator('#receipts');
+  await list.locator('li').first().waitFor();
+  const control=name=>list.getByRole('button',{name,exact:true});
+  assert.equal(await control('Edit listing').count(),0);
+  assert.equal(await control('Reconfirm availability').count(),1);
+  assert.equal(await control('Mark sold').count(),2);
+  assert.equal(await control('Withdraw').count(),2);
+  assert.equal(await list.getByText('Expired',{exact:true}).count(),1);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  const row=rego=>list.locator('li').filter({hasText:rego});
+  const sell=row('VH-NOW').getByText('Mark sold');
+  let prompt;
+  page.once('dialog',d=>{prompt=d.message();return d.dismiss();});
+  await sell.press('Enter');
+  assert.match(prompt,/2001 Cessna 182 · VH-NOW/);
+  assert.equal(api.changes.length,0);
+  page.once('dialog',d=>d.accept());
+  await control('Reconfirm availability').click();
+  await row('VH-NOW').getByText(/Availability confirmed/).waitFor();
+  assert.deepEqual(api.changes[0],{action:'confirm',id:current.id,attest:true,transferVersion:'a'.repeat(64)});
+  changed.market.version='c'.repeat(64);
+  page.once('dialog',d=>d.accept());
+  await row('VH-NEW').getByText('Withdraw').click();
+  await row('VH-NEW').getByRole('status').filter({hasText:'This listing has changed'}).waitFor();
+  assert.equal(api.changes.length,1);
+  page.once('dialog',d=>d.accept());
+  await sell.click();
+  await row('VH-NOW').getByText('Sold',{exact:true}).waitFor();
+  page.once('dialog',d=>d.accept());
+  await row('VH-NEW').getByText('Withdraw').click();
+  await row('VH-NEW').getByText(/Archived/).waitFor();
+  assert.deepEqual(api.changes.slice(1),[
+    {action:'sold',id:current.id,transferVersion:'a'.repeat(64)},
+    {action:'withdraw',id:changed.id,transferVersion:'c'.repeat(64)}
+  ]);
+  assert.equal(await list.locator('li button').count(),0);
   assert.deepEqual(api.errors,[]);
 });

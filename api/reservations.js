@@ -36,6 +36,7 @@ function only(obj, keys) {
     Object.keys(obj).every(key => keys.includes(key))
 }
 function uuid(value) { return typeof value === 'string' && UUID.test(value) }
+function validVersion(value) { return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) }
 
 function validateDetails(input, count) {
   const fields = ['manufacturer', 'model', 'year', 'category', 'condition', 'price', 'state', 'city',
@@ -182,8 +183,9 @@ async function authenticated(req, res) {
       redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000),
     })
   }
-  async function rows(path) {
+  async function rows(path, { optional = false } = {}) {
     const result = await request('/rest/v1/' + path)
+    if (optional && result.status === 404) return []
     if (!result.ok) fail()
     const rows = await result.json()
     if (!Array.isArray(rows)) fail()
@@ -220,6 +222,21 @@ async function receipts(query, { actor, rows }) {
     return { id, details, stage, photo_count, created_at, submitted_at, free_listing, review_state,
       review_note: review_state === 'rejected' ? review_note : null, confirmed_at, revision_of }
   })
+  // One owner-filtered lookup per page. If the view has not been deployed
+  // yet, retain the receipts and withhold all transferred listing controls.
+  const transferred = new Map(listings.filter(row => row.stage === 'transferred').map(row => [row.id, row]))
+  if (transferred.size) {
+    const params = new URLSearchParams({
+      select: 'id,user_id,title,rego,listing_status,version,can_confirm',
+      id: 'in.(' + [...transferred.keys()].join(',') + ')', user_id: 'eq.' + actor,
+    })
+    const ads = await rows('fs_transfer_receipts?' + params, { optional: true })
+    for (const { id, user_id, title, rego, listing_status: status, version, can_confirm } of ads) {
+      const row = transferred.get(id)
+      if (!row || row.market || user_id !== actor || (version !== null && !validVersion(version))) fail()
+      row.market = { title, rego, status, version, canConfirm: can_confirm === true }
+    }
+  }
   const last = listings.at(-1)
   return { listings, next: page.length > PAGE_SIZE ? last.submitted_at + ',' + last.id : null }
 }
@@ -280,9 +297,20 @@ async function save(req, { actor, request, rows }) {
   const id = data.id.toLowerCase()
   if (['confirm', 'withdraw', 'sold'].includes(data.action)) {
     const operation = data.action
-    check(operation === 'confirm' ? only(data, ['action', 'id', 'attest']) && data.attest === true :
-      only(data, ['action', 'id']))
-    const result = await rpc(request, 'fs_intake_manage', { actor, item: id, operation })
+    check(operation === 'confirm' ? only(data, ['action', 'id', 'attest', 'transferVersion']) && data.attest === true :
+      only(data, ['action', 'id', 'transferVersion']))
+    const transferred = Object.hasOwn(data, 'transferVersion')
+    if (transferred) check(validVersion(data.transferVersion))
+    else if (operation === 'confirm') {
+      // The legacy confirmation RPC also accepts transferred ads during a
+      // pause. Do not let a stale browser bypass the new receipt check.
+      const [row] = await rows('launch_reservations?select=id,user_id,stage' +
+        '&id=eq.' + id + '&user_id=eq.' + actor + '&limit=1')
+      if (row?.id !== id || row.user_id !== actor || row.stage !== 'reserved') fail(409, 'reservation_conflict')
+    }
+    const result = transferred
+      ? await rpc(request, 'fs_paused_seller', { actor, item: id, operation, expected_version: data.transferVersion })
+      : await rpc(request, 'fs_intake_manage', { actor, item: id, operation })
     if (result.review_state !== { confirm: 'approved', sold: 'sold', withdraw: 'withdrawn' }[operation]) fail()
     return { id, review_state: result.review_state }
   }
