@@ -242,7 +242,7 @@ const ListingDetail = ({ listing, similar = [], crumbs = [] }) => {
             <span>Asking price</span>
             <strong>{l.price ? formatPriceFull(l.price) : 'POA'}</strong>
           </div>
-          <button type="button" className="fs-detail-cta fs-detail-cta-primary" onClick={() => setShowEnquiry(true)}>Enquire now</button>
+          <button type="button" className="fs-detail-cta fs-detail-cta-primary" onClick={() => setShowEnquiry(true)}>Contact seller</button>
         </div>
       )}
 

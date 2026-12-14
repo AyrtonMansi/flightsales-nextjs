@@ -157,6 +157,11 @@
   .fs-listing-aside { position: static; }
   .fs-listing-contact-price { display: none; }
   .fs-listing-contact { box-shadow: none; }
+  /* Keep only the persistent action on mobile and leave focusable controls
+     enough scroll space above it, including when comparing aircraft. */
+  body:has(.fs-listing-bar) .fs-listing-contact .fs-detail-cta-primary { display: none; }
+  body:has(.fs-listing-bar) .fs-listing :is(button,a,input,select,textarea) { scroll-margin-bottom: calc(100px + env(safe-area-inset-bottom)); }
+  body:has(.fs-listing-bar):has(.fs-compare-bar) .fs-listing :is(button,a,input,select,textarea) { scroll-margin-bottom: calc(200px + env(safe-area-inset-bottom)); }
   .fs-spec-table { grid-template-columns: minmax(0, 1fr); }
   .fs-listing-similar { margin-top: 44px; padding-top: 30px; }
   .fs-listing-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 20px calc(10px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, 0.96); backdrop-filter: saturate(1.4) blur(10px); border-top: 1px solid var(--fs-line-2); }
