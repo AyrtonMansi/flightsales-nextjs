@@ -1,6 +1,7 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdminListings } from '../../../lib/hooks';
+import { bulkReviewIds, canModerateListing } from '../../../lib/adminModeration';
 import { showToast } from '../../../lib/toast';
 import AdminTableToolbar, { SortHeader, Pager } from '../AdminTableToolbar';
 import StatusBadge from '../StatusBadge';
@@ -28,14 +29,17 @@ export default function ListingsTab() {
 
   const counts=t.counts;
 
-  const allSelected = t.pageRows.length > 0 && t.pageRows.every(r => selected.has(r.id));
+  useEffect(() => {
+    setSelected(new Set());
+    setConfirm(previous => previous?.kind.startsWith('bulk') ? null : previous);
+  }, [t.page, t.sort, t.search, statusFilter, loading]);
+
+  const selectable = t.pageRows.filter(row => canModerateListing(row.status, 'archive'));
+  const approvals = bulkReviewIds(t.pageRows, selected, 'approve');
+  const archives = bulkReviewIds(t.pageRows, selected, 'archive');
+  const allSelected = selectable.length > 0 && selectable.every(r => selected.has(r.id));
   const toggleSelectAll = () => {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (allSelected) t.pageRows.forEach(r => next.delete(r.id));
-      else t.pageRows.forEach(r => next.add(r.id));
-      return next;
-    });
+    setSelected(new Set(allSelected ? [] : selectable.map(row => row.id)));
   };
   const toggleSelect = (id) => {
     setSelected(prev => {
@@ -46,8 +50,8 @@ export default function ListingsTab() {
   };
 
   const wrap = (fn, ok) => async (...args) => {
-    try { await fn(...args); showToast(ok); }
-    catch (err) { showToast(err?.message ? `Failed: ${err.message}` : 'Failed'); }
+    try { await fn(...args); showToast(ok); return true; }
+    catch { showToast('Review could not be confirmed. Check the listing and try again.'); return false; }
   };
 
   const handleApprove = wrap(async (id) => { await updateStatus(id, 'active');  }, 'Listing approved');
@@ -57,7 +61,13 @@ export default function ListingsTab() {
   const handleToggleFeatured = wrap(async (id, featured) => setFeatured(id, featured), 'Featured updated');
 
   const handleBulk = async (newStatus) => {
-    const ids = [...selected];
+    const ids = confirm.ids;
+    const eligible = newStatus === 'active' ? approvals : archives;
+    if (!ids.length || ids.length !== eligible.length || ids.some(id => !eligible.includes(id))) {
+      showToast('The queue changed. Select the listings again.');
+      setSelected(new Set());
+      return;
+    }
     const result = await bulkUpdateStatus(ids, newStatus);
     showToast(`${result.succeeded}/${ids.length} updated`);
     setSelected(new Set());
@@ -81,12 +91,15 @@ export default function ListingsTab() {
             <button
               type="button"
               className="fs-confirm-btn fs-confirm-btn-primary"
-              onClick={() => setConfirm({ kind: 'bulkApprove', ids: [...selected] })}
+              disabled={!approvals.length}
+              title={approvals.length ? undefined : 'Only pending listings can be approved together'}
+              onClick={() => setConfirm({ kind: 'bulkApprove', ids: approvals })}
             >Approve all</button>
             <button
               type="button"
               className="fs-confirm-btn fs-confirm-btn-secondary"
-              onClick={() => setConfirm({ kind: 'bulkArchive', ids: [...selected] })}
+              disabled={!archives.length}
+              onClick={() => setConfirm({ kind: 'bulkArchive', ids: archives })}
             >Archive all</button>
             <button
               type="button"
@@ -113,6 +126,7 @@ export default function ListingsTab() {
                   <input
                     type="checkbox"
                     checked={allSelected}
+                    disabled={!selectable.length}
                     onChange={toggleSelectAll}
                     aria-label="Select all on page"
                   />
@@ -134,6 +148,7 @@ export default function ListingsTab() {
                       <input
                         type="checkbox"
                         checked={selected.has(l.id)}
+                        disabled={!canModerateListing(status, 'archive')}
                         onChange={() => toggleSelect(l.id)}
                         aria-label={`Select ${l.title}`}
                       />
@@ -169,11 +184,15 @@ export default function ListingsTab() {
       <ListingDetailDrawer
         listing={openListing}
         onClose={() => setOpenListing(null)}
-        onApprove={async () => { await handleApprove(openListing.id); setOpenListing(null); }}
+        onApprove={async () => { if (await handleApprove(openListing.id)) setOpenListing(null); }}
         onUnpublish={() => setConfirm({ kind: 'unpublish', id: openListing.id })}
         onMarkSold={() => setConfirm({ kind: 'sold', id: openListing.id })}
-        onReject={async (reason) => { await handleReject(openListing.id, reason); setOpenListing(null); }}
-        onToggleFeatured={async (next) => { await handleToggleFeatured(openListing.id, next); }}
+        onReject={async (reason) => { if (await handleReject(openListing.id, reason)) setOpenListing(null); }}
+        onToggleFeatured={async (next) => {
+          if (await handleToggleFeatured(openListing.id, next)) {
+            setOpenListing(current => current?.id === openListing.id ? { ...current, featured: next } : current);
+          }
+        }}
       />
 
       <ConfirmDialog
@@ -200,8 +219,8 @@ export default function ListingsTab() {
         }
         destructive={confirm?.kind === 'unpublish' || confirm?.kind === 'bulkArchive'}
         onConfirm={async () => {
-          if (confirm.kind === 'unpublish') { await handleUnpublish(confirm.id); setOpenListing(null); }
-          else if (confirm.kind === 'sold') { await handleMarkSold(confirm.id); setOpenListing(null); }
+          if (confirm.kind === 'unpublish') { if (await handleUnpublish(confirm.id)) setOpenListing(null); }
+          else if (confirm.kind === 'sold') { if (await handleMarkSold(confirm.id)) setOpenListing(null); }
           else if (confirm.kind === 'bulkApprove') await handleBulk('active');
           else if (confirm.kind === 'bulkArchive') await handleBulk('archived');
         }}

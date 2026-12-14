@@ -10,6 +10,7 @@
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { sendEmail } from '../../../../lib/email';
+import { canModerateListing } from '../../../../lib/adminModeration';
 import { requireAdmin, audit } from '../../../../lib/requireAdmin';
 
 export const runtime = 'nodejs';
@@ -31,7 +32,10 @@ export async function POST(req: NextRequest) {
   if (!action || !ACTIONS.has(action as Action)) {
     return NextResponse.json({ ok: false, error: 'invalid_action' }, { status: 400 });
   }
-  if (action === 'reject' && (typeof reason !== 'string' || !reason.trim())) {
+  if (reason != null && typeof reason !== 'string') {
+    return NextResponse.json({ ok: false, error: 'invalid_reason' }, { status: 400 });
+  }
+  if (action === 'reject' && !reason?.trim()) {
     return NextResponse.json({ ok: false, error: 'reason_required' }, { status: 400 });
   }
 
@@ -39,6 +43,7 @@ export async function POST(req: NextRequest) {
     actor: auth.user!.id, item: id, operation: action, reason: reason?.trim() || null,
   });
   if (!rpcError) {
+    if (updated?.id !== id) return NextResponse.json({ok:false,error:'Review could not be confirmed. Refresh the queue.'}, {status:409});
     await emailSeller(auth.adminC, updated, action);
     return NextResponse.json({ok:true, listing:updated});
   }
@@ -56,6 +61,15 @@ export async function POST(req: NextRequest) {
   }
 
   if (before.specs?.photos_pending) return NextResponse.json({ok:false,error:'photos_incomplete'}, {status:409});
+  if (!canModerateListing(before.status, action)) {
+    return NextResponse.json({ok:false,error:'Listing status changed. Refresh the queue.'}, {status:409});
+  }
+  if (before.user_id && ['approve', 'restore', 'feature'].includes(action)) {
+    const { data: seller, error } = await auth.adminC.from('profiles').select('suspended_at').eq('id', before.user_id).maybeSingle();
+    if (error || !seller || seller.suspended_at) {
+      return NextResponse.json({ok:false,error:'Check the seller account before publishing.'}, {status:409});
+    }
+  }
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
   switch (action as Action) {
     case 'approve':    patch.status = 'active';  patch.rejection_reason = null; break;
