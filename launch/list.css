@@ -73,3 +73,9 @@ footer.wide { border-top: 1px solid var(--line); }
   #list-success .pill { width: 100%; }
   .top .plain { font-size: 14px; }
 }
+.draft-controls { display:flex; flex-wrap:wrap; align-items:center; column-gap:20px; border-top:1px solid var(--line); padding-top:12px; margin-top:24px; }
+.draft-resume .plain, .draft-controls .plain { font-size:14px; min-height:44px; text-align:left; }
+.draft-controls p { width:100%; color:var(--muted); font-size:13px; line-height:1.55; margin-top:8px; }
+#draft-message:not(:empty) { font-size:15px; font-weight:600; color:#16597e; }
+
+.draft-resume:has(button:not([hidden])) { display:flex; align-items:center; flex-wrap:wrap; gap:0 20px; margin:0 0 18px; }

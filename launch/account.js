@@ -84,7 +84,11 @@
       if(logout) logout.disabled=false;
     }
   }
-  window.launchSeller={submit};
+  window.launchSeller={submit, get sellerId(){return active?.id;}, get preparing(){return offline;}};
+  function enableWizard() {
+    wizard.hidden=false;
+    window.dispatchEvent(new Event('launch:ready'));
+  }
   function alertUser(text) {
     const box=panel.querySelector('[role=status]');
     if (box) box.textContent=text;
@@ -145,7 +149,7 @@
       });
       return;
     }
-    wizard.hidden=false;
+    enableWizard();
     refresh();
   }
   function login(siteKey) {
@@ -193,10 +197,15 @@
       else if (result.siteKey) login(result.siteKey);
       else throw new Error(why.unavailable);
     } catch(e) {
-      if (e.code==='preview' || ['localhost','127.0.0.1'].includes(location.hostname) || location.protocol==='file:') {
+      if (!code && !params.has('error') && (!e.code || ['preview','unavailable'].includes(e.code))) {
         offline=true;
-        panel.innerHTML='<strong>Form preview</strong><p>Try the steps with sample details. This preview cannot send your information or reserve a listing.</p>';
-        wizard.hidden=false;
+        const preview=e.code==='preview' || ['localhost','127.0.0.1'].includes(location.hostname);
+        panel.innerHTML='<strong></strong><p>Save your details and photos in this browser. When sign-in is available, come back here, sign in and resume your draft. Only a submission reference secures your free listing.</p><button type="button" class="plain">Check sign-in availability</button>';
+        panel.querySelector('strong').textContent=preview?'Form preview · Use sample details only':'Drafts only · Submissions are temporarily closed';
+        panel.querySelector('button').onclick=()=>{
+          if (window.confirm('Reload to check sign-in? Save your draft first to keep your work.')) location.reload();
+        };
+        enableWizard();
         return;
       }
       panel.innerHTML='<h2>Sign-in unavailable</h2><p role="status"></p><button class="plain">Try again</button> <a class="plain" href="/#support">Get help</a>';

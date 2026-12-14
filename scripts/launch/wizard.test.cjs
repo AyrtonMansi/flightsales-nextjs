@@ -199,3 +199,65 @@ test('signed-in seller can retry a photo failure and recover a lost receipt with
   await page.waitForFunction(() => !document.querySelector('[name=manufacturer]').value);
   assert.deepEqual(api.errors,[]);
 });
+
+test('a seller can prepare photos offline, sign in later and recover the draft without publishing', async t => {
+  const api = mockService();
+  await new Promise(resolve => api.server.listen(0,'127.0.0.1',resolve));
+  t.after(() => api.server.close());
+  const origin = 'http://127.0.0.1:' + api.server.address().port;
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport:{width:320,height:770},reducedMotion:'reduce'});
+  page.setDefaultTimeout(10000);
+  page.on('pageerror', error => api.errors.push(error));
+  let unavailable=true;
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (unavailable && url.pathname==='/api/account') return route.fulfill({status:503,json:{error:'unavailable'}});
+    return route.continue();
+  });
+  const find = selector => page.locator(selector);
+  const next = () => find('#list-next').click();
+  await page.goto(origin + '/list.html');
+  await find('#wizard').waitFor();
+  await find('[name=manufacturer]').fill('Cessna');
+  await find('#draft-save').click();
+  await find('#draft-restore').waitFor();
+  await page.reload();
+  await find('#draft-restore').click();
+  assert.equal(await find('[name=manufacturer]').inputValue(),'Cessna');
+  for(const [key,value] of Object.entries({model:'182',city:'Brisbane',year:'2008',ttaf:'100.5',eng_hours:'0',price:'210000',description:'Synthetic aircraft for a local draft test.'})) {
+    await find('[name='+key+']').fill(value);
+  }
+  for(const [key,value] of Object.entries({category:'Single Engine Piston',condition:'Pre-Owned',state:'QLD'})) await find('[name='+key+']').selectOption(value);
+  await next();
+  await find('#list-files').setInputFiles(await syntheticPhoto(page,900));
+  await find('#chosen-photos img').waitFor();
+  await next();
+  assert.equal(await find('[name=authority]').isVisible(),false);
+  assert.match(await find('#list-next').innerText(),/Save draft/);
+  await next();
+  await page.getByText(/Draft saved in this browser/).waitFor();
+  assert.equal(await find('#list-success').isVisible(),false);
+  assert.equal(api.begins.length,0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+  unavailable=false;
+  await page.reload();
+  await find('#owner').waitFor();
+  await find('#draft-restore').click();
+  assert.equal(await find('[name=ttaf]').inputValue(),'100.5');
+  assert.equal(await find('[name=eng_hours]').inputValue(),'0');
+  await next();
+  await find('#chosen-photos img').evaluate(image=>image.decode());
+  await next();
+  assert.equal(await find('[name=authority]').isChecked(),false);
+  page.once('dialog',dialog=>dialog.accept());
+  await find('#draft-delete').click();
+  await page.getByText(/Saved copy deleted/).waitFor();
+  await page.reload();
+  await find('#owner').waitFor();
+  assert.equal(await find('[name=manufacturer]').inputValue(),'');
+  assert.equal(await find('#draft-restore').isVisible(),false);
+  assert.deepEqual(api.errors,[]);
+});

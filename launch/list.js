@@ -243,7 +243,9 @@
       else marker.removeAttribute('aria-current');
     });
     byId('list-back').hidden = step === 0;
-    next.textContent = ['Continue to photos', 'Review listing', 'Secure free listing'][step];
+    next.textContent = ['Continue to photos', 'Review listing', window.launchSeller?.preparing ? 'Save draft on this device' : 'Secure free listing'][step];
+    byId('draft-save').hidden = step === 2 && window.launchSeller?.preparing;
+    fields.authority.closest('label').hidden = !!window.launchSeller?.preparing;
     if (!wizard.hidden) {
       pages[step].querySelector('h2').focus({preventScroll:true});
       wizard.scrollIntoView({block:'start', behavior:'instant'});
@@ -254,8 +256,109 @@
     button.onclick = () => showStep(Number(button.dataset.edit));
   });
 
+  // Drafts are opt-in and local to this browser. Never store session tokens or consent.
+  const draftNote = byId('draft-message');
+  const restore = byId('draft-restore');
+  const remove = byId('draft-delete');
+  const ownerKey = () => window.launchSeller?.sellerId || 'guest';
+  let savedKey, savedVersion, available, writing = false;
+
+  function storeDraft(action, key, value, version) {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('flight-sales-drafts', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('aircraft');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('aircraft', action === 'read' ? 'readonly' : 'readwrite');
+        const store = tx.objectStore('aircraft');
+        const read = store.get(key);
+        read.onsuccess = () => {
+          if (action === 'read') return;
+          if ((read.result?.version ?? null) !== (version ?? null)) return tx.abort();
+          if (action === 'delete') store.delete(key);
+          else store.put(value, key);
+        };
+        tx.oncomplete = () => resolve(read.result);
+        tx.onabort = () => reject(tx.error);
+        db.close();
+      };
+    });
+  }
+  async function refreshDrafts() {
+    const current = session, key = ownerKey();
+    restore.hidden = remove.hidden = true;
+    available = null;
+    try {
+      const own = await storeDraft('read', key);
+      const draft = own || (key !== 'guest' && await storeDraft('read', 'guest'));
+      if (current !== session || key !== ownerKey() || !draft) return;
+      available = draft;
+      restore.hidden = remove.hidden = false;
+      restore.textContent = 'Resume ' + (draft.key === 'guest' ? 'device ' : '') + 'draft · ' +
+        new Date(draft.time).toLocaleDateString('en-AU',{day:'numeric',month:'short'});
+    } catch {
+      draftNote.textContent = 'This browser cannot access saved drafts. Keep this tab open.';
+    }
+  }
+  window.addEventListener('launch:ready', refreshDrafts);
+  if (!wizard.hidden) refreshDrafts();
+  const controls = [...pages[0].querySelectorAll('[name]')];
+  restore.onclick = () => {
+    if (!available || writing || sending || processing) return;
+    if ((photos.length || controls.some(c => c.value)) && !confirm('Replace your current work with the saved draft?')) return;
+    const draft = available;
+    restart();
+    savedKey = draft.key;
+    savedVersion = draft.version;
+    draftId = draft.id;
+    for (const c of controls) c.value = draft.values[c.name] ?? '';
+    for (const p of draft.photos) photos.push({...p, url:URL.createObjectURL(p.blob)});
+    updateCount();
+    renderPhotos(false);
+    draftNote.textContent = 'Draft restored. Check your details and photos before submitting.';
+  };
+  remove.onclick = async () => {
+    if (!available || writing || processing || sending || !confirm('Delete the saved draft from this browser? The open form will stay as it is.')) return;
+    try {
+      await storeDraft('delete', available.key, undefined, available.version);
+      savedKey = savedVersion = null;
+      draftNote.textContent = 'Saved copy deleted from this browser.';
+    } catch { draftNote.textContent = 'The saved copy may have changed in another tab. Check before retrying.'; }
+    await refreshDrafts();
+  };
+  async function saveDraft() {
+    if (writing || sending || processing) return;
+    const key = savedKey || ownerKey();
+    const existing = available?.key === key ? available : null;
+    if (existing && !savedVersion && !confirm('Replace the previous saved draft on this device?')) return;
+    const current = session;
+    writing = true;
+    try {
+      const draft = {
+        key, time:Date.now(), version:crypto.randomUUID(), id:draftId ??= crypto.randomUUID(),
+        values:Object.fromEntries(controls.map(c => [c.name, c.value])),
+        photos:photos.map(({blob,hash}) => ({blob,hash}))
+      };
+      await storeDraft('save', key, draft, savedVersion || existing?.version);
+      if (current !== session) return;
+      savedKey = key;
+      savedVersion = draft.version;
+      draftNote.textContent = 'Draft saved in this browser. Your listing has not been submitted or reserved.';
+    } catch {
+      draftNote.textContent = 'Couldn’t save your draft. Check storage space and any other open tabs. Your work is still in this tab.';
+    } finally {
+      writing = false;
+      await refreshDrafts();
+    }
+  }
+  byId('draft-save').onclick = saveDraft;
+
   function clearDraft() {
     session++;
+    savedKey = savedVersion = null;
+    byId('draft-message').textContent = '';
+    refreshDrafts();
     processing = sending = false;
     draftId = null;
     form.reset();
@@ -298,6 +401,9 @@
       );
       if (session !== current) return;
       if (!result?.id || result.status !== 'reserved') throw new Error('We couldn’t confirm your listing. Please retry here.');
+      if (savedKey) {
+        try { await storeDraft('delete', savedKey, undefined, savedVersion); } catch { /* An independent saved copy was edited or storage is unavailable. */ }
+      }
       clearDraft();
       form.hidden = true;
       byId('reservation-id').textContent = result.id;
@@ -316,7 +422,7 @@
   }
   form.addEventListener('submit', e => {
     e.preventDefault();
-    if (wizard.hidden || form.hidden || sending || processing) return;
+    if (wizard.hidden || form.hidden || sending || processing || writing) return;
     const details = readDetails();
     if (!details) return;
     if (step === 0) return showStep(1);
@@ -329,6 +435,7 @@
       review(details);
       return showStep(2);
     }
+    if (window.launchSeller?.preparing) return saveDraft();
     if (!details.authority) {
       fieldError(fields.authority, 'Confirm you have permission to list this aircraft and its photos.');
       fields.authority.focus();
