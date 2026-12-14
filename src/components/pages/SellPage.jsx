@@ -115,11 +115,12 @@ const SellPage = ({ user, setPage }) => {
   if (!user) return <SellerWelcome />;
 
   const lookupCASA = async () => {
-    const rego = formData.rego.toUpperCase().trim();
+    const mark = /^(?:VH[ -]?)?([A-Z0-9]{3})$/.exec(formData.rego.toUpperCase().trim());
+    const rego = mark ? 'VH-' + mark[1] : '';
 
     // Validate format
-    if (!rego.match(/^VH-[A-Z]{3}$/)) {
-      setLookupError('Invalid format. Use VH-ABC (3 letters after VH-)');
+    if (!rego) {
+      setLookupError('Invalid format. Use VH-ABC or a three-character suffix');
       return;
     }
 
@@ -131,10 +132,6 @@ const SellPage = ({ user, setPage }) => {
       const response = await fetch(`/api/casa-lookup?rego=${rego}`);
       const data = await response.json();
 
-      // Service-unavailable (503) means the live scraper isn't installed
-      // on this deploy — fall back to manual entry without surfacing a
-      // scary "lookup failed" error. The form still opens; the user
-      // just types details in.
       if (response.status === 503 || data?.available === false) {
         setShowManualForm(true);
         setLookupError(null);
@@ -146,7 +143,7 @@ const SellPage = ({ user, setPage }) => {
       }
 
       // Map CASA data to form fields - comprehensive mapping
-      const updates = { rego };
+      const updates = { rego, model_slug: '' };
       if (data.manufacturer) updates.manufacturer = data.manufacturer;
       if (data.model) updates.model = data.model;
       if (data.year) updates.year = data.year.toString();
@@ -184,7 +181,7 @@ const SellPage = ({ user, setPage }) => {
   };
 
   const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && formData.rego.length >= 6) {
+    if (e.key === 'Enter' && formData.rego.length >= 3) {
       lookupCASA();
     }
   };
@@ -276,11 +273,13 @@ const SellPage = ({ user, setPage }) => {
               <div style={{ marginBottom: 24 }}>
                 <label className="fs-form-label" htmlFor="sell-rego-lookup">Aircraft Registration</label>
                 <p style={{ fontSize: 12, color: 'var(--fs-ink-3)', margin: '4px 0 8px' }}>
-                  Three letters after VH- (e.g. VH-DMK). We pull year, make, model, and MTOW from the CASA register.
+                  Enter VH-DMK or just DMK. Check suggested details against your records.
+                  {' '}Adapted from the <a href="https://www.casa.gov.au/aircraft/aircraft-registration/data-files-registered-aircraft" target="_blank" rel="noopener noreferrer">Civil Aviation Safety Authority</a> under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>.
                 </p>
                 <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
                   <input
                     id="sell-rego-lookup"
+                    disabled={isLookingUp}
                     className="fs-form-input"
                     placeholder="VH-ABC"
                     value={formData.rego}
