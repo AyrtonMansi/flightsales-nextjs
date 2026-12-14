@@ -65,6 +65,7 @@ SELECT t.expect('99 is insufficient even with simulated operator approval','erro
  $$SELECT fs_change_release(t.id('admin'),true,'local rehearsal',(SELECT inventory_snapshot FROM fs_intake_progress),repeat('a',40))$$);
 SELECT fs_intake_manage(t.id('batch100'),t.id('seller'),'confirm');
 SELECT t.expect_count('100 revalidated in disposable fixture',1,$$SELECT FROM fs_intake_progress WHERE qualifying_aircraft=100$$);
+\ir intake_windows.test.sql
 UPDATE profiles SET pending_dealer=true WHERE id=t.id('alice');
 SELECT t.expect('promoted account cannot confirm before verifying as a business','error',
  $$SELECT fs_intake_manage(t.id('batch1'),t.id('alice'),'confirm')$$);
