@@ -88,7 +88,16 @@ html:has(dialog[open]){overflow:hidden}
 #zoomed.full{width:max(1140px,155%);max-height:none;cursor:zoom-out}
 .viewer-controls{margin:10px auto 0;justify-content:center}
 .dismiss{position:absolute;right:18px;top:16px}
+#help[open]{display:flex;flex-direction:column;overflow:hidden}
 #help h2{font-size:36px;margin:20px 0 14px}
+.help-body{overflow:auto;overscroll-behavior:contain;margin:0 -8px -8px;padding:0 8px 8px;scroll-padding-block:8px}
+.help-action{display:flex;margin:16px 0;padding:12px 14px;font-size:14px;text-align:center}
+#help summary{min-height:46px;padding:10px 0;gap:8px;font-size:15px}
+#help details p{padding:0 4px 14px 0}
+#help details strong{font-weight:600;color:var(--ink)}
+#help #invitation{color:#175d89;border-bottom:0}
+#help #invitation[open]{color:var(--ink)}
+#help #intro{padding-bottom:0}
 #help p{font-size:15px}
 .options{display:flex;padding:4px;margin-block:20px;background:#edf2f6;border-radius:12px}
 .options button{font-size:14px;font-weight:580;flex:1;min-height:42px;border-radius:9px}
@@ -117,6 +126,12 @@ textarea{border-radius:12px;border:1px solid #c6d2dc;line-height:1.45;width:100%
 .sky{border-radius:19px}.screen{border-radius:7px;width:89%;height:76%}.caption{gap:9px;font-size:13px}.caption span{font-size:11px;word-spacing:0}.caption strong{padding-left:9px}.gallery-bar{padding:11px 0 0;gap:10px}.circle{width:40px;height:40px}.circle svg{width:18px}
 .smart{padding:42px 0}.smart p{font-size:15px;margin-top:14px}.search-example{padding:21px 18px;border-radius:18px}.search-example dl{margin-top:18px;padding-top:16px;gap:8px;justify-content:space-between}.search-example dt{font-size:12px}.search-example dd{font-size:14px}
 .how,.faq{padding:42px 0}.steps{margin-top:28px;grid-template-columns:1fr;gap:26px}.illustration{width:44px;height:44px;border-radius:13px}.illustration svg{width:32px;height:32px}.steps article{display:grid;grid-template-columns:auto 1fr;gap:6px 15px}.illustration{grid-row:1/3}h3{margin:1px 0 0}.faq summary{font-size:16px}.faq p,.invite p{font-size:15px}.faq{gap:32px}.invite{padding:28px 24px;gap:19px}footer{flex-direction:column;align-items:flex-start;padding:32px 0;gap:9px}dialog{padding:26px 19px}#help h2{font-size:31px}.options button{font-size:13px}.dismiss{top:10px;right:12px}
+}
+@media(max-height:740px){
+#help{padding-block:22px}
+#help h2{margin:14px 0 10px}
+#help summary{min-height:44px;padding-block:8px}
+.help-action{margin:12px 0}
 }
 @media(max-width:385px){.small svg{display:none}.top .logo{font-size:14px}.small{padding-inline:10px}.buttons{gap:10px}.buttons .pill{padding-inline:13px}}
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*{transition:none!important}}

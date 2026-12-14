@@ -108,6 +108,7 @@ const compose = byId('compose');
 const feedback = byId('feedback');
 const copy = byId('copy-reply');
 if (live) {
+  byId('invitation').querySelector('summary').textContent = 'Email FlightSales';
   byId('intro').textContent = 'Send your request to ' + recipient + '. Add the aircraft model and location if you have them handy.';
   compose.hidden = false;
   copy.className = 'plain';
@@ -140,14 +141,24 @@ const resetReply = () => {
   optIn.checked = false;
   refreshDraft();
 };
-document.querySelectorAll('[data-support]').forEach(el => el.onclick = e => {
-  e.preventDefault();
+function openHelp() {
   resetReply();
   help.showModal();
+  help.querySelector('.help-body').scrollTop = 0;
   schedule();
+}
+for (const topic of help.querySelectorAll('details')) {
+  topic.addEventListener('toggle', () => {
+    if (topic.open && help.open) topic.scrollIntoView({block:'nearest'});
+  });
+}
+document.querySelectorAll('[data-support]').forEach(el => el.onclick = e => {
+  e.preventDefault();
+  openHelp();
 });
 const defaultReplies = {...replies};
 help.addEventListener('close',()=>{
+  for (const topic of help.querySelectorAll('details[open]')) topic.open = false;
   field.value='';
   optIn.checked = false;
   refreshDraft();
@@ -186,7 +197,7 @@ copy.onclick = async () => {
   }
   feedback.textContent = ok ? (live ? 'Copied. Paste into an email to ' + recipient + '.' : 'Copied. Paste into your invitation reply.') : 'Copy the message above manually.';
 };
-if (location.hash === '#support') { resetReply();help.showModal();schedule(); }
+if (location.hash === '#support') openHelp();
 
 // Buyer permission is independent of the seller help dialog. Static previews
 // do not collect anything, load an anti-bot script or invite signups.
