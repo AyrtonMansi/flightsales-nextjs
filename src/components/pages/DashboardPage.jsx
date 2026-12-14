@@ -1,4 +1,5 @@
 'use client';
+import { isActiveAircraft } from '../../lib/aircraftQuery';
 import { useMemo, useState } from 'react';
 import ManagedListingPhoto from '../ManagedListingPhoto';
 import { Icons } from '../Icons';
@@ -66,7 +67,7 @@ export default function DashboardPage({ user, setPage, signOut, savedListings, o
     return myListingsRaw.map(l => ({ ...l, image: Array.isArray(l.images) ? l.images[0] : null, daysListed: l.created_at ? Math.max(0, Math.floor((Date.now() - new Date(l.created_at).getTime()) / 86400000)) : null, views: Number(l.view_count || 0), enquiries: l.enquiries?.[0]?.count ?? enquiryCounts[l.id] ?? 0 }));
   }, [myListingsRaw, myEnquiriesRaw]);
 
-  const pageStats = useMemo(() => ({ activeListings: myListings.filter(l => l.status === 'active').length, pendingListings: myListings.filter(l => l.status === 'pending').length, newEnquiries: myEnquiries.filter(e => e.status === 'new').length, totalViews: myListings.reduce((sum, l) => sum + l.views, 0) }), [myListings, myEnquiries]);
+  const pageStats = useMemo(() => ({ activeListings: myListings.filter(isActiveAircraft).length, pendingListings: myListings.filter(l => l.status === 'pending').length, newEnquiries: myEnquiries.filter(e => e.status === 'new').length, totalViews: myListings.reduce((sum, l) => sum + l.views, 0) }), [myListings, myEnquiries]);
 
   const activity = useMemo(() => [
     ...myEnquiries.slice(0, 5).map(e => ({ id: `e-${e.id}`, kind: 'Enquiry', title: `${e.from} · ${e.aircraft}`, time: formatTimeAgo(e.date), tab: 'enquiries', ts: new Date(e.date || 0).getTime() })),

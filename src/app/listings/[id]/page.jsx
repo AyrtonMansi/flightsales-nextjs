@@ -7,24 +7,13 @@ import { listingCrumbs } from '@/lib/landing';
 import { graph, breadcrumbs, vehicle, listingPage } from '@/lib/structuredData';
 import { formatPriceFull, formatHours } from '@/lib/format';
 
-// Listings change rarely; cached HTML is served between updates.
-export const revalidate = 300;
-
-// Nothing is pre-built; each page is rendered on first visit, then cached
-// and refreshed in the background (ISR).
-export async function generateStaticParams() {
-  return [];
-}
-
-// Sold listings stay reachable for people following an old link, but only a
-// live listing is worth indexing.
-const VISIBLE = new Set(['active', 'sold']);
+// Recheck inventory on each request, including between archive runs.
+export const dynamic = 'force-dynamic';
 
 async function load(param) {
   const id = listingIdFromParam(param);
   if (!id) return null;
-  const listing = await fetchListing(id);
-  return listing && VISIBLE.has(listing.status) ? listing : null;
+  return fetchListing(id);
 }
 
 export async function generateMetadata({ params }) {

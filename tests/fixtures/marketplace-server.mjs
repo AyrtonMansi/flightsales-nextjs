@@ -10,6 +10,7 @@ const dealer = {
   location: "Brisbane, QLD",
   speciality: "General aviation",
   listings: 4,
+  stock: [{ count: 4 }],
 };
 const aircraft = [
   "Cessna 182",
@@ -33,6 +34,7 @@ const aircraft = [
   eng_tbo: 1000,
   tbo_remaining: 100 - i * 5,
   status: "active",
+  expires_at: "2099-01-01T00:00:00Z",
   dealer_id: dealer.id,
   dealer,
   images: [photo, photo + " "],
@@ -131,8 +133,11 @@ http
       }[table] || []
     ).slice();
     for (const [key, value] of url.searchParams) {
+      if (table === 'dealers' && key.startsWith('stock.')) continue;
       if (value.startsWith("eq."))
         rows = rows.filter((r) => String(r[key]) === value.slice(3));
+      if (key === "expires_at" && value.startsWith("gt."))
+        rows = rows.filter((r) => Date.parse(r[key]) > Date.parse(value.slice(3)));
       if (value.startsWith("gte."))
         rows = rows.filter((r) => Number(r[key]) >= Number(value.slice(4)));
       if (value.startsWith("lte."))

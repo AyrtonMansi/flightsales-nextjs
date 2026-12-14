@@ -37,6 +37,8 @@ run supabase/migrations/2026_12_24_dealer_import.sql
 run supabase/migrations/2026_12_25_mail_outcomes.sql
 run supabase/migrations/2026_12_26_intake_windows.sql
 run supabase/migrations/2026_12_27_paused_seller.sql
+run supabase/migrations/2026_12_28_public_expiry.sql
+run supabase/tests/public_expiry.test.sql
 run supabase/tests/paused_seller.test.sql
 run supabase/tests/mail_outcomes.test.sql
 run supabase/tests/measurement.test.sql

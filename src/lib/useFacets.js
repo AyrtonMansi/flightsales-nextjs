@@ -172,13 +172,14 @@ const requests=new Map();
 const dimensions=["categoryCounts","makeCounts","modelCounts","stateCounts","countryCounts","conditionCounts","engineCountCounts","engineTypeCounts","engineMakeCounts","avSuiteCounts","autopilotCounts","damageCounts"];
 async function fetchCounts(key) {
   const known=requests.get(key);
-  if (known && known.until>Date.now()) return known.promise;
+  if (known) return known;
   const filters=Object.fromEntries(JSON.parse(key));
   const promise=Promise.resolve(supabase.rpc('aircraft_facet_counts',{filters:JSON.stringify(filters)},{get:true}))
     .then(({data,error})=>error || !data || Array.isArray(data) ? null : data)
-    .catch(()=>null);
+    .catch(()=>null)
+    .finally(()=>{if(requests.get(key)===promise) requests.delete(key);});
   if (requests.size>=32) requests.delete(requests.keys().next().value);
-  requests.set(key,{promise,until:Date.now()+10000});
+  requests.set(key,promise);
   return promise;
 }
 

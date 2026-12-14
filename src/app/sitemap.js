@@ -1,4 +1,5 @@
 import { getPublicClient } from '@/lib/server/supabase';
+import { activeAircraft } from '@/lib/aircraftQuery';
 import { readPages } from '@/lib/pages';
 import { SITE_URL, listingPath, dealerPath } from '@/lib/routes';
 import {
@@ -36,8 +37,8 @@ export default async function sitemap() {
 
   try {
     const [listings, articles, dealers] = await Promise.all([
-      readPages(()=>supabase.from('aircraft')
-        .select('id,title,year,manufacturer,model,city,state,category,updated_at').eq('status','active')),
+      readPages(()=>activeAircraft(supabase.from('aircraft')
+        .select('id,title,year,manufacturer,model,city,state,category,updated_at'))),
       readPages(()=>supabase.from('news_articles').select('id,slug,date').eq('published',true)),
       readPages(()=>supabase.from('dealers').select('id').eq('verified',true)),
     ]);

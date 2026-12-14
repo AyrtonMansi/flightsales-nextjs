@@ -25,9 +25,11 @@ export async function publicListing(id: unknown, { report = false } = {}) {
     .eq('id', id).in('status', ['active', 'sold']).maybeSingle();
   if (error) return { status: 503 } as const;
   if (!data || data.id !== id.toLowerCase()) return { status: 404 } as const;
-  if (report && ['active', 'sold'].includes(data.status)) return { status: 200, listing: data } as const;
-  if (data.status === 'sold') return { status: 410 } as const;
-  if (data.status !== 'active' || !isUuid(data.user_id) || !(Date.parse(data.expires_at) > Date.now())) {
+  if (data.status === 'sold') {
+    if (report) return { status: 200, listing: data } as const;
+    return { status: 410 } as const;
+  }
+  if (data.status !== 'active' || !(Date.parse(data.expires_at) > Date.now()) || (!report && !isUuid(data.user_id))) {
     return { status: 404 } as const;
   }
   return { status: 200, listing: data } as const;

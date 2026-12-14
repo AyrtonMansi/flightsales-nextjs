@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../supabase';
 import { isSupabaseConfigured } from './_shared';
-import { LISTING_SELECT, searchAircraft, searchKey } from '../aircraftQuery';
+import { LISTING_SELECT, searchAircraft, searchKey, activeAircraft, isPublicAircraft } from '../aircraftQuery';
 
 // Public aircraft search. The query itself lives in lib/aircraftQuery.js so
 // the server can render the same results into HTML.
@@ -62,7 +62,7 @@ export function useAircraft(filters = {}, initial = null) {
 
 async function fetchRows(build) {
   if (!isSupabaseConfigured()) return [];
-  const { data, error } = await build(supabase.from('aircraft').select(LISTING_SELECT).eq('status', 'active'));
+  const { data, error } = await build(activeAircraft(supabase.from('aircraft').select(LISTING_SELECT)));
   if (error) throw error;
   return data || [];
 }
@@ -100,5 +100,5 @@ export function useLatestAircraft() {
 export async function fetchAircraftById(id) {
   if (!isSupabaseConfigured()) return null;
   const { data } = await supabase.from('aircraft').select(LISTING_SELECT).eq('id', id).maybeSingle();
-  return data || null;
+  return isPublicAircraft(data) ? data : null;
 }

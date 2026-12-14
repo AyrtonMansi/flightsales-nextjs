@@ -1,4 +1,5 @@
 'use client';
+import { isActiveAircraft } from '../../lib/aircraftQuery';
 import { useState } from 'react';
 import { Icons } from '../Icons';
 import SavedTab from '../dashboard/tabs/SavedTab';
@@ -75,7 +76,7 @@ export default function BusinessDashboardPage({ user, setPage, signOut, activeTa
   }
 
   const enquiriesByListing = myEnquiries.reduce((acc, e) => { const id = e.aircraft?.id || e.aircraft_id; if (id) acc[id] = (acc[id] || 0) + 1; return acc; }, {});
-  const activeListings = myListings.filter(l => l.status === 'active');
+  const activeListings = myListings.filter(isActiveAircraft);
   const pendingListings = myListings.filter(l => l.status === 'pending');
   const newLeads = myEnquiries.filter(e => (e.status || 'new') === 'new');
   const openLeads = myEnquiries.filter(e => !['sold','archived','spam'].includes(e.status || 'new'));

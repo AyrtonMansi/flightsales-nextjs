@@ -1,4 +1,5 @@
 'use client';
+import { isActiveAircraft } from '../lib/aircraftQuery';
 import { useRef, useState } from 'react';
 import { processImage } from '../lib/imageProcessing';
 import { updateListing, uploadImage } from '../lib/hooks';
@@ -98,7 +99,7 @@ export default function ListingEditModal({ listing, onClose, onSaved }) {
             {listing.rejection_reason && <><strong>Reviewer feedback</strong><br />{listing.rejection_reason}<br /></>}
             Save your changes or send them back for review. Your aircraft stays offline until approved.
           </> : incomplete ? 'Finish uploading your photos to send this listing for review.'
-            : listing.status === 'active' ? 'Changes to this listing will be visible immediately.'
+            : isActiveAircraft(listing) ? 'Changes to this listing will be visible immediately.'
             : 'Saving changes keeps the current listing status.'}
         </p>
 

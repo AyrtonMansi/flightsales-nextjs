@@ -28,8 +28,31 @@ const num = (v) => Number(v);
 const has = (v) => v !== undefined && v !== null && v !== '' && v !== false;
 const list = (v) => (Array.isArray(v) && v.length ? v : null);
 
+// The daily archive can lag the public deadline. Owners and admins have
+// broader read access, so filter before the database counts or pages rows.
+export function activeAircraft(query, prefix = '') {
+  return query.eq(prefix + 'status', 'active').gt(prefix + 'expires_at', new Date().toISOString());
+}
+
+// Count the same filtered stock as the dealer page, including dealers with zero stock.
+export async function dealersWithStock(client, limit) {
+  const dealers = client.from('dealers').select('*,stock:aircraft(count)').eq('verified', true);
+  const query = activeAircraft(dealers, 'stock.').order('rating', { ascending: false });
+  const { data, error } = await (limit ? query.limit(limit) : query);
+  if (error) throw error;
+  return (data || []).map(({ stock, ...dealer }) => ({ ...dealer, listings: stock?.[0]?.count }));
+}
+
+export function isActiveAircraft(row) {
+  return row?.status === 'active' && Date.parse(row.expires_at) > Date.now();
+}
+
+export function isPublicAircraft(row) {
+  return row?.status === 'sold' || isActiveAircraft(row);
+}
+
 export function applyAircraftFilters(query, f = {}, hasAbn = true) {
-  let q = query.eq('status', 'active');
+  let q = activeAircraft(query);
 
   // Single-value forms (dealer pages, similar listings).
   if (has(f.category)) q = q.eq('category', f.category);

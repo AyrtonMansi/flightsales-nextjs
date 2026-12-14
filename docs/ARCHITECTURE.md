@@ -32,13 +32,14 @@ HTML a crawler or a slow phone receives already contains the content.
 
 | Route | Rendering | Data |
 |---|---|---|
-| `/` | static, revalidated every 60 s | featured + latest listings, dealers, news |
+| `/` | dynamic | featured + latest listings, dealers, news |
 | `/buy` | dynamic (reads the query string) | `loadSearch()` — first page of results + total |
 | `/aircraft/type/[slug]`, `/aircraft/location/[state]`, `/aircraft/[make]`, `/aircraft/[make]/[family]` | dynamic | same search, pre-filtered by the landing definition |
-| `/listings/[id]` | generated on first request, revalidated every 5 min | listing + similar aircraft |
-| `/dealers`, `/dealers/[id]`, `/news`, `/news/[slug]` | static / on-demand, revalidated every 5 min | |
+| `/listings/[id]` | dynamic | listing + similar aircraft |
+| `/dealers`, `/dealers/[id]` | dynamic | verified dealers and current stock |
+| `/news`, `/news/[slug]` | dynamic index, article pages revalidated every 5 min | |
 | `/dashboard`, `/admin`, `/login`, `/sell` | static shell, client-rendered after sign-in | user's own data via Supabase |
-| `/sitemap.xml` | revalidated hourly | static pages, stocked landing pages, listings, articles, dealers |
+| `/sitemap.xml` | dynamic | static pages, stocked landing pages, listings, articles, dealers |
 
 `src/components/AppProvider.jsx` is mounted once in the root layout. It owns
 the session, the profile, the watchlist, toasts and the page chrome (nav,
@@ -65,6 +66,19 @@ Listings live at `/listings/<year-make-model-city-state>-<uuid>`. Only the
 UUID is used for lookup; a request with a missing or outdated slug is
 redirected permanently to the canonical URL, so old links and renamed
 listings keep working.
+
+### Expiry and older listings
+
+The open marketplace shows active aircraft only while `expires_at` is in
+the future. The daily archive job updates stored status later. Sold links
+remain readable and reportable while the market is open. Owners and admins
+retain access to expired and undated stock for management.
+
+Before rollout, include active aircraft with a missing expiry in the
+authorised inventory review. They cannot receive enquiries. The public
+expiry migration hides them without changing their data or assigning a
+new term. Investigate the original approval and availability before any
+separately authorised correction.
 
 ### Structured data
 
@@ -131,8 +145,8 @@ Three Vercel cron jobs (`vercel.json`), each authenticated with
 - **Search is Postgres filtering**, not a search engine. It is fast at the
   current catalogue size; free-text relevance and typo tolerance would need
   full-text indexes or a dedicated service.
-- **The home page and listing pages cache for up to 5 minutes**, so an
-  approved or sold listing can take that long to change on those pages.
+- **Inventory is checked on fresh requests.** An already open tab may
+  display older information. The enquiry handler checks again at submission.
 - **CASA registration lookup** on the sell form drives a headless browser
   that is not available on Vercel functions; it reports "unavailable" there
   and the form falls back to manual entry.

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../supabase';
+import { dealersWithStock } from '../aircraftQuery';
 
 // Public-read of verified dealers — used by /dealers + the Home rail.
 
@@ -15,12 +16,7 @@ export function useDealers(initial = null) {
     let cancelled = false;
     async function fetch() {
       try {
-        const { data, error: err } = await supabase
-          .from('dealers')
-          .select('*')
-          .eq('verified', true)
-          .order('rating', { ascending: false });
-        if (err) throw err;
+        const data = await dealersWithStock(supabase);
         if (cancelled) return;
         setDealers(data || []);
       } catch (err) {

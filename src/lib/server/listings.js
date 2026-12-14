@@ -1,10 +1,10 @@
 import 'server-only';
 import { cache } from 'react';
 import { getPublicClient } from './supabase';
-import { CARD_SELECT, LISTING_SELECT, searchKey, searchAircraft, applyAircraftFilters } from '../aircraftQuery';
+import { CARD_SELECT, LISTING_SELECT, searchKey, searchAircraft, applyAircraftFilters, activeAircraft, isPublicAircraft, dealersWithStock } from '../aircraftQuery';
 
 // A missing record is distinct from an unavailable database. Detail routes
-// throw on failed reads so ISR never replaces a good page with a cached 404.
+// throw on failed reads instead of returning a missing listing.
 function logFailure(scope, error) {
   console.error(`[server:${scope}]`, error?.message || error);
 }
@@ -20,18 +20,17 @@ export async function searchListings(filters) {
   }
 }
 
-// Short, bounded per-instance coalescing for anonymous reads only. Never
-// cache rejected promises, account data or individual listing lookups.
+// Share simultaneous anonymous reads only. A completed count or search
+// can already include a listing that expired before the next request.
 const publicReads = new Map();
 function publicRead(key,load) {
   const entry=publicReads.get(key);
-  if(entry && Date.now()<entry.expires) return entry.value;
+  if(entry) return entry;
   if(publicReads.size>=128) publicReads.delete(publicReads.keys().next().value);
-  const value=load().catch(error=>{
-    if(publicReads.get(key)?.value===value) publicReads.delete(key);
-    throw error;
+  const value=load().finally(()=>{
+    if(publicReads.get(key)===value) publicReads.delete(key);
   });
-  publicReads.set(key,{value,expires:Date.now()+10000});
+  publicReads.set(key,value);
   return value;
 }
 
@@ -39,7 +38,7 @@ export const countActiveListings = cache(async () => {
   const client=getPublicClient();
   if(!client) return 0;
   return publicRead('total',async()=>{
-    const {count,error}=await client.from('aircraft').select('id',{count:'exact',head:true}).eq('status','active');
+    const {count,error}=await activeAircraft(client.from('aircraft').select('id',{count:'exact',head:true}));
     if(error) throw error;
     return count||0;
   }).catch(()=>null);
@@ -51,7 +50,7 @@ export const fetchListing = cache(async (id) => {
   try {
     const { data, error } = await client.from('aircraft').select(LISTING_SELECT).eq('id', id).maybeSingle();
     if (error) throw error;
-    return data || null;
+    return isPublicAircraft(data) ? data : null;
   } catch (error) {
     logFailure('fetchListing', error);
     throw new Error('Listing temporarily unavailable');
@@ -83,15 +82,15 @@ export async function fetchHomeData() {
       applyAircraftFilters(client.from('aircraft').select(CARD_SELECT), { featuredOnly: true, limit: 3 }),
       applyAircraftFilters(client.from('aircraft').select(CARD_SELECT), { limit: 6 }),
       countActiveListings(),
-      client.from('dealers').select('*').eq('verified', true).order('rating', { ascending: false }).limit(6),
+      dealersWithStock(client, 6),
       client.from('news_articles').select('*').eq('published', true).order('date', { ascending: false }).limit(3),
     ]);
-    if(featured.error || latest.error || dealers.error || news.error) throw new Error('Home inventory unavailable');
+    if(featured.error || latest.error || news.error) throw new Error('Home inventory unavailable');
     return {
       featured: featured.data || [],
       latest: latest.data || [],
       totalListings: total,
-      dealers: dealers.data || [],
+      dealers,
       news: news.data || [],
     };
   } catch (error) {
@@ -117,9 +116,7 @@ export async function fetchDealers() {
   const client = getPublicClient();
   if (!client) return null;
   try {
-    const { data, error } = await client.from('dealers').select('*').eq('verified', true).order('rating', { ascending: false });
-    if (error) throw error;
-    return data || [];
+    return await dealersWithStock(client);
   } catch (error) {
     logFailure('fetchDealers', error);
     return null;

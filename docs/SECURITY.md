@@ -43,7 +43,7 @@ Every guard uses it.
 | Table | Visitors | Signed-in users | Admins (browser) | Server only |
 |---|---|---|---|---|
 | `profiles` | nothing | read and edit own name / phone / location | read all | role, dealer status, ABN fields, suspension, plan, email, account type |
-| `aircraft` | read `active` and `sold` | create (always lands `pending`, unfeatured); edit own content; move own listing between the statuses below; delete own | read all | publish, reject, feature, view count, expiry, ownership |
+| `aircraft` | while open, read `sold` and `active` with future expiry | create (always lands `pending`, unfeatured), read and edit own content including expired listings, move own listings between the statuses below, delete own | read all | publish, reject, feature, view count, expiry, ownership |
 | `enquiries` | nothing | read enquiries on own listings; change their status | read all; change status | create; any other column |
 | `dealer_applications` | nothing | create own, as `pending`; read own | read | review via admin API |
 | `news_articles` | read published | read published | full management | — |

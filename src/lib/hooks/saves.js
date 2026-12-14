@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../supabase';
+import { isPublicAircraft } from '../aircraftQuery';
 
 // Saved aircraft — heart-icon "save for later" on listing cards.
 // Returns both the Set of ids (fast inclusion check) and the full
@@ -21,7 +22,7 @@ export function useSavedAircraft(userId) {
         .eq('user_id', userId);
       if (current && data) {
         setSavedIds(new Set(data.map(s => s.aircraft_id)));
-        setSavedListings(data.map(s => s.aircraft).filter(Boolean));
+        setSavedListings(data.map(s => s.aircraft).filter(isPublicAircraft));
       }
     }
     fetch();
@@ -48,7 +49,7 @@ export function useSavedAircraft(userId) {
           .select(`*, dealer:dealers(id,name,rating,verified)`)
           .eq('id', aircraftId)
           .single();
-        if (data) setSavedListings(prev => [...prev, data]);
+        if (isPublicAircraft(data)) setSavedListings(prev => [...prev, data]);
         return true;
       }
     } finally { busy.current.delete(aircraftId); }

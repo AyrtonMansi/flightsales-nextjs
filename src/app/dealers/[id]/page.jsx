@@ -5,13 +5,8 @@ import { fetchDealer, searchListings } from '@/lib/server/listings';
 import { dealerPath } from '@/lib/routes';
 import { graph, breadcrumbs, dealerBusiness } from '@/lib/structuredData';
 
-export const revalidate = 300;
-
-// Nothing is pre-built; each page is rendered on first visit, then cached
-// and refreshed in the background (ISR).
-export async function generateStaticParams() {
-  return [];
-}
+// Recheck inventory on each request, including between archive runs.
+export const dynamic = 'force-dynamic';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

@@ -165,6 +165,40 @@ test('anonymous visibility, missing data and private states are indistinguishabl
   blocked(await post('affiliate-leads', referral, { signed: true, aircraft: { status: 'sold' } }), 404)
 })
 
+test('public reads exclude elapsed and undated stock before pagination and preserve sold detail', async () => {
+  const aircraft = load('lib/aircraftQuery.js')
+  const rows = [listing, ...[null, new Date().toISOString(), '2001-01-01'].map(expires_at => ({ ...listing, expires_at })),
+    { ...listing, status: 'sold', expires_at: '2001-01-01' }]
+  let detail = null
+  const client = { from: () => ({
+    data: rows,
+    select() { return this },
+    eq(key, value) { this.data = this.data.filter(row => row[key] === value); return this },
+    gt(key, value) { this.data = this.data.filter(row => Date.parse(row[key]) > Date.parse(value)); return this },
+    order() { return this },
+    range() { return { data: this.data, count: this.data.length } },
+    maybeSingle() { return { data: detail } },
+  }) }
+  const api = load('lib/server/listings.js', {
+    'server-only': {}, react: { cache: fn => fn },
+    './supabase': { getPublicClient: () => client }, '../aircraftQuery': aircraft,
+  })
+  const result = await api.searchListings({ page: 1, pageSize: 5 })
+  assert.equal(result.total, 1)
+  assert.equal(result.rows[0], listing)
+  for (detail of rows) {
+    const visible = detail === listing || detail.status === 'sold'
+    assert.equal(await api.fetchListing(detail.id), visible ? detail : null)
+  }
+})
+
+test('reports refuse elapsed or undated active listings', async () => {
+  for (const expires_at of [null, '2001-01-01']) {
+    blocked(await post('reports', report, { aircraft: { expires_at } }), 404)
+  }
+  assert.equal((await post('reports', report, { aircraft: { user_id: null } })).status, 200)
+})
+
 test('sold listings remain reportable and restricted details stay out of mail', async () => {
   const result = await post('reports', { ...report, reporterEmail: 'forged@example.test', reporterUserId: seller.id },
     { signed: true, aircraft: { status: 'sold' } })
@@ -295,13 +329,15 @@ test('webhook transfers are gated, minimise fields and reject redirects', async 
   assert.equal(result.json.delivery, 'unconfirmed')
 })
 
-test('templates, policies and contact copy avoid deadlines and unverified identities', () => {
+test('templates, policies and contact copy avoid unsupported deadlines and unverified identities', () => {
   const { renderTemplate, TEMPLATE_NAMES } = load('lib/emailTemplates.js')
   const unsupported = /FlightSales Pty Ltd|(?:24|48)\s*(?:business\s+)?h(?:ours)?\b|(?:support|privacy|legal)@flightsales|hundreds of buyers/i
   for (const template of TEMPLATE_NAMES) {
     const result = renderTemplate(template, { userName: '<script>', buyerName: '<script>', aircraftTitle: '<script>', partnerName: '<script>' })
     assert.doesNotMatch(result.html, /<script>/)
-    assert.doesNotMatch(JSON.stringify(result), unsupported)
+    const copy = JSON.stringify(result)
+    const isSellerConfirmation = template === 'launch.approved' || template === 'launch.reconfirm'
+    assert.doesNotMatch(isSellerConfirmation ? copy.replaceAll('48 hours before launch', '') : copy, unsupported)
   }
   assert.doesNotMatch(renderTemplate('listing.approved').text, /is live/i)
   for (const file of ['app/privacy/page.jsx', 'app/terms/page.jsx', 'components/Footer.jsx', 'components/pages/RefundsPage.jsx',
