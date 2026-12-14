@@ -92,8 +92,15 @@ for (const stage of [byId('open-shot'), enlarged]) {
 
 // Keep the marketing pipeline off the public site. The seller sends the request.
 const sources = new Set(['plane_sales','aus_flying','light_aircraft','aviation_trader','aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct']);
-const src = new URLSearchParams(location.search).get('src');
+const tags = new URLSearchParams(location.search).getAll('src');
+const src = tags.length === 1 ? tags[0] : null;
 const source = sources.has(src) ? src : 'direct';
+// Only the finite tag crosses to the form, in a fragment. No browser
+// storage, arbitrary query strings or automatic account attribution.
+for (const link of document.querySelectorAll('a[href="/list.html"]')) {
+  if (sources.has(src)) link.hash = 'src=' + src;
+  link.referrerPolicy = 'no-referrer';
+}
 const live = help.dataset.inbox === 'verified';
 const recipient = 'hello@flightsales.com.au';
 const optIn = byId('updates');

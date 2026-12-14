@@ -210,7 +210,7 @@ export default function AppProvider({ children, footer = null }) {
 
   // The auth hand-off pages (/auth/callback, /auth/reset-password) are
   // focused, full-screen steps that bring their own <main>.
-  if (page === 'auth') {
+  if (page === 'auth' || pathname === '/operations/intake') {
     return <AppContext.Provider value={value}>{children}{toastNode}</AppContext.Provider>;
   }
 

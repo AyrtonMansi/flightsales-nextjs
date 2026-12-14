@@ -4,6 +4,14 @@ import { BRAND_MARK_PATH } from '../../lib/brandMark';
 import { accountDestination } from '../../lib/accountPaths';
 import { Icons } from '../Icons';
 
+// Buyer and private seller use the same personal account. The initial
+// preference is informational only and never confers a role or permission.
+const preferences = [
+  { id: 'buyer', name: 'Buyer', icon: Icons.search },
+  { id: 'private', name: 'Private seller', icon: Icons.user },
+  { id: 'business', name: 'Dealer', icon: Icons.home },
+];
+
 const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, loginDemo }) => {
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'forgot'
   const [email, setEmail] = useState('');
@@ -64,7 +72,8 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
         const registration = await signUp(email.trim(), password, {
           full_name: fullName.trim(),
           phone: phone.trim(),
-          account_type: accountType,
+          account_type: accountType === 'business' ? 'business' : 'private',
+          registration_intent: accountType === 'buyer' ? 'buyer' : 'seller',
         }, next);
         setPassword('');
         if (registration.session) setPage(next);
@@ -246,71 +255,32 @@ const LoginPage = ({ setPage, signIn, signUp, signInWithGoogle, resetPassword, l
             {mode === 'register' && (
               <>
                 <div className="fs-form-group">
-                  <p id="auth-account-type-label" className="fs-form-label">Account Type *</p>
-                  <div className="fs-grid-2" role="group" aria-labelledby="auth-account-type-label">
-                    <button
-                      type="button"
-                      aria-pressed={accountType === 'private'}
-                      onClick={() => setAccountType('private')}
-                      style={{ 
-                        padding: "14px 12px", 
-                        borderRadius: "var(--fs-radius-sm)",
-                        border: accountType === 'private' ? "2px solid var(--fs-ink)" : "1px solid var(--fs-gray-200)",
-                        background: accountType === 'private' ? "#eff6ff" : "white",
-                        cursor: "pointer",
-                        textAlign: "center",
-                        transition: "all 0.15s ease",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: 4
-                      }}
-                    >
-                      <span aria-hidden="true" style={{ color: accountType === 'private' ? 'var(--fs-ink)' : 'var(--fs-gray-500)' }}>
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="8" r="4" />
-                          <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
-                        </svg>
-                      </span>
-                      <span style={{ fontSize: 14, fontWeight: accountType === 'private' ? 600 : 400, color: accountType === 'private' ? "var(--fs-ink)" : "var(--fs-gray-700)" }}>
-                        Private Seller
-                      </span>
-                      <span style={{ fontSize: 11, color: "var(--fs-ink-3)" }}>Individual owner</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={accountType === 'business'}
-                      onClick={() => setAccountType('business')}
-                      style={{ 
-                        padding: "14px 12px", 
-                        borderRadius: "var(--fs-radius-sm)",
-                        border: accountType === 'business' ? "2px solid var(--fs-ink)" : "1px solid var(--fs-gray-200)",
-                        background: accountType === 'business' ? "#eff6ff" : "white",
-                        cursor: "pointer",
-                        textAlign: "center",
-                        transition: "all 0.15s ease",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        gap: 4
-                      }}
-                    >
-                      <span aria-hidden="true" style={{ color: accountType === 'business' ? 'var(--fs-ink)' : 'var(--fs-gray-500)' }}>
-                        <svg width="26" height="22" viewBox="0 0 32 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                          {/* Hangar arch + door — purpose-built dealer mark, fits the aircraft marketplace context. */}
-                          <path d="M3 22V12L16 4l13 8v10" />
-                          <path d="M3 22h26" />
-                          <path d="M11 22v-7a5 5 0 0 1 10 0v7" />
-                          <line x1="16" y1="15" x2="16" y2="22" />
-                        </svg>
-                      </span>
-                      <span style={{ fontSize: 14, fontWeight: accountType === 'business' ? 600 : 400, color: accountType === 'business' ? "var(--fs-ink)" : "var(--fs-gray-700)" }}>
-                        Dealer
-                      </span>
-                      <span style={{ fontSize: 11, color: "var(--fs-ink-3)" }}>Business account</span>
-                    </button>
+                  <p id="auth-account-type-label" className="fs-form-label">I’m joining as a</p>
+                  <div role="group" aria-labelledby="auth-account-type-label"
+                    style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+                    {preferences.map(({ id, name, icon }) => {
+                      const selected = accountType === id;
+                      return (
+                        <button key={id} type="button" aria-pressed={selected}
+                          onClick={() => setAccountType(id)}
+                          style={{
+                            padding: '12px 3px', borderRadius: 'var(--fs-radius-sm)',
+                            border: selected ? '2px solid var(--fs-ink)' : '1px solid var(--fs-gray-200)',
+                            background: selected ? '#eff6ff' : 'white', cursor: 'pointer',
+                            color: selected ? 'var(--fs-ink)' : 'var(--fs-gray-700)',
+                            fontSize: 14, fontWeight: selected ? 600 : 400, lineHeight: 1.25,
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+                          }}>
+                          <span aria-hidden="true">{icon}</span>
+                          {name}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <input type="hidden" name="accountType" value={accountType} />
+                  <p style={{ marginTop: 8, fontSize: 13, color: 'var(--fs-ink-3)' }}>
+                    {accountType === 'business' ? 'Dealers and brokers need an active ABN to list.' :
+                      'A personal account lets you buy and sell aircraft.'}
+                  </p>
                 </div>
 
                 <div className="fs-form-group">

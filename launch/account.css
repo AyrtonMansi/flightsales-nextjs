@@ -5,6 +5,8 @@
 #account label{margin:18px 0 10px}
 #account input,#account select{display:block;width:min(100%,480px);font:400 16px Inter,Arial,sans-serif;border-radius:10px;padding:13px;border:1px solid #b7cbdc;background:white;color:inherit;margin:6px 0 14px}
 #account button:disabled{opacity:.52;cursor:wait}
+#account .source-option{display:flex;align-items:flex-start;gap:10px;max-width:480px;font-size:14px;line-height:1.5;color:#45586a;cursor:pointer}
+#account .source-option input{width:18px;height:18px;flex:none;margin:2px 0 0;padding:0}
 #account .account-row{display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap;font-size:15px;font-weight:600}
 #account #logout,#account .plain{font-size:14px;font-weight:600;text-decoration:underline;text-underline-offset:3px;margin-right:12px;min-height:38px}
 #account div[role=status]:not(:empty){font-size:14px;color:#993e0a;padding:12px 0}
