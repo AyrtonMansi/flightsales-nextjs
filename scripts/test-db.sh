@@ -27,8 +27,12 @@ run supabase/migrations/2026_12_14_launch_reservations.sql
 run supabase/migrations/2026_12_15_launch_control.sql
 run supabase/migrations/2026_12_16_buyer_alerts.sql
 run supabase/migrations/2026_12_17_enquiry_guard.sql
+run supabase/migrations/2026_12_18_measurement.sql
+run supabase/migrations/2026_12_19_delivery.sql
+run supabase/tests/measurement.test.sql
 echo "› running security tests"
 psql -X -q -d "$DB" -v ON_ERROR_STOP=1 -f supabase/tests/security.test.sql
 run supabase/tests/enquiry_guard.test.sql
+run supabase/tests/delivery.test.sql
 
 psql -X -q -d postgres -c "DROP DATABASE IF EXISTS \"$DB\""

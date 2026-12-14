@@ -416,7 +416,13 @@ SELECT t.expect_count('profile email follows the auth record', 1,
   $$SELECT 1 FROM public.profiles WHERE id = t.id('alice') AND email = 'alice.new@example.test'$$);
 
 UPDATE public.market_release SET is_open=false,first_opened_at=NULL;
+-- Historical handover contract only. Restore grants solely for this
+-- isolated compatibility test, then check the new production restriction.
+SELECT t.expect_count('legacy transfer unavailable to service role',0,
+  $$SELECT WHERE has_function_privilege('service_role','fs_launch_handover(uuid,uuid,text[])','EXECUTE')$$);
+GRANT EXECUTE ON FUNCTION public.fs_launch_handover_check(uuid,uuid),public.fs_launch_handover(uuid,uuid,text[]) TO service_role;
 \ir launch_reservations.test.sql
+REVOKE EXECUTE ON FUNCTION public.fs_launch_handover_check(uuid,uuid),public.fs_launch_handover(uuid,uuid,text[]) FROM service_role;
 \ir buyer_alerts.test.sql
 \ir launch_control.test.sql
 

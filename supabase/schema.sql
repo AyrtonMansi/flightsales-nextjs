@@ -2481,8 +2481,20 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
 BEGIN
   -- The release takes a conflicting lock on the reservations table. No
   -- UPDATE privilege on the singleton is necessary for the service role.
-  PERFORM FROM public.market_release WHERE singleton AND NOT is_open;
-  IF NOT FOUND THEN RAISE EXCEPTION 'intake_closed'; END IF;
+  IF TG_OP='UPDATE' AND OLD.stage<>'draft' AND
+      (NEW.id,NEW.user_id,NEW.details,NEW.photo_count,NEW.submitted_at,NEW.is_test)
+      IS DISTINCT FROM (OLD.id,OLD.user_id,OLD.details,OLD.photo_count,OLD.submitted_at,OLD.is_test) THEN
+    RAISE EXCEPTION 'manifest_immutable';
+  END IF;
+  IF EXISTS(SELECT FROM public.market_release WHERE first_opened_at IS NOT NULL) THEN
+    IF TG_OP='INSERT' AND NOT EXISTS (
+      SELECT FROM public.launch_reservations WHERE user_id=NEW.user_id AND stage='reserved'
+        AND review_state IN ('pending','approved','rejected') AND NOT is_test
+    ) THEN RAISE EXCEPTION 'intake_closed'; END IF;
+    IF TG_OP='UPDATE' AND OLD.stage='draft' AND NEW.stage='reserved' AND NEW.revision_of IS NULL THEN
+      RAISE EXCEPTION 'intake_closed';
+    END IF;
+  END IF;
   IF NEW.stage='reserved' AND OLD.stage='draft' THEN
     IF nullif(NEW.details->>'rego','') IS NOT NULL AND EXISTS (
       SELECT FROM public.launch_reservations other WHERE other.user_id=NEW.user_id AND other.id<>NEW.id
@@ -2501,6 +2513,77 @@ DROP TRIGGER IF EXISTS fs_intake_event_trigger ON public.launch_reservations;
 CREATE TRIGGER fs_intake_event_trigger BEFORE INSERT OR UPDATE ON public.launch_reservations
   FOR EACH ROW EXECUTE FUNCTION public.fs_intake_event();
 
+-- Keep the immutable manifest and retry protocol. Only recent failed uploads
+-- occupy a slot. Old private objects remain available for authorised recovery.
+CREATE OR REPLACE FUNCTION public.fs_launch_begin(item uuid, actor uuid, payload jsonb, photos integer)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  r public.launch_reservations;
+  k text;
+  n numeric;
+BEGIN
+  PERFORM public.fs_launch_check_seller(actor);
+  IF item IS NULL OR jsonb_typeof(payload) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'invalid_listing';
+  END IF;
+  IF photos IS NULL OR photos NOT BETWEEN 1 AND 8 OR jsonb_typeof(payload->'photo_hashes') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'invalid_photos';
+  END IF;
+  IF jsonb_array_length(payload->'photo_hashes') <> photos OR EXISTS (
+    SELECT FROM jsonb_array_elements(payload->'photo_hashes') h
+    WHERE jsonb_typeof(h) <> 'string' OR h #>> '{}' !~ '^[0-9a-f]{64}$'
+  ) THEN RAISE EXCEPTION 'invalid_photos'; END IF;
+
+  IF payload - ARRAY['manufacturer','model','year','category','condition','price','state','city',
+        'ttaf','eng_hours','rego','description','authority','photo_hashes'] <> '{}'::jsonb
+     OR NOT (payload @> '{"authority":true}')
+     OR coalesce(payload->>'category','') NOT IN ('Single Engine Piston','Multi Engine Piston',
+       'Turboprop','Light Jet','Midsize Jet','Heavy Jet','Helicopter','Gyrocopter','Ultralight',
+       'LSA','Warbird','Glider','Amphibious/Seaplane','Drone & eVTOL')
+     OR coalesce(payload->>'state','') NOT IN ('NSW','VIC','QLD','WA','SA','TAS','NT','ACT')
+     OR coalesce(payload->>'condition','') NOT IN ('New','Pre-Owned','Project/Restoration')
+     OR (payload ? 'rego' AND (jsonb_typeof(payload->'rego') <> 'string'
+         OR payload->>'rego' !~ '^[A-Za-z0-9-]{0,16}$')) THEN
+    RAISE EXCEPTION 'invalid_listing';
+  END IF;
+  FOREACH k IN ARRAY ARRAY['manufacturer','model','city','description'] LOOP
+    IF jsonb_typeof(payload->k) IS DISTINCT FROM 'string'
+       OR char_length(btrim(payload->>k,E' \r\n\t')) < (CASE WHEN k='description' THEN 20 ELSE 1 END)
+       OR char_length(payload->>k) > (CASE WHEN k='description' THEN 4000 ELSE 80 END) THEN
+      RAISE EXCEPTION 'invalid_listing';
+    END IF;
+  END LOOP;
+  FOREACH k IN ARRAY ARRAY['year','price','ttaf','eng_hours'] LOOP
+    CONTINUE WHEN k='eng_hours' AND payload->>k IS NULL;
+    IF jsonb_typeof(payload->k) IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'invalid_listing'; END IF;
+    n := (payload->>k)::numeric;
+    IF (k='year' AND (n NOT BETWEEN 1903 AND extract(year FROM CURRENT_DATE)+1 OR n<>trunc(n)))
+       OR (k='price' AND (n NOT BETWEEN 1 AND 2000000000 OR n<>trunc(n)))
+       OR (k IN ('ttaf','eng_hours') AND (n NOT BETWEEN 0 AND 999999.99 OR n<>trunc(n,2))) THEN
+      RAISE EXCEPTION 'invalid_listing';
+    END IF;
+  END LOOP;
+
+  SELECT * INTO r FROM public.launch_reservations WHERE id=item FOR UPDATE;
+  IF FOUND THEN
+    IF r.user_id <> actor OR r.details <> payload OR r.photo_count <> photos THEN
+      RAISE EXCEPTION 'reservation_conflict';
+    END IF;
+    RETURN jsonb_build_object('id',item,'stage',r.stage);
+  END IF;
+  IF EXISTS (SELECT FROM public.aircraft WHERE id=item) THEN RAISE EXCEPTION 'reservation_conflict'; END IF;
+  IF (SELECT count(*) FROM public.launch_reservations WHERE user_id=actor AND stage='draft' AND created_at>now()-interval '24 hours') >= 5 THEN
+    RAISE EXCEPTION 'draft_limit';
+  END IF;
+  INSERT INTO public.launch_reservations(id,user_id,details,photo_count)
+    VALUES (item,actor,payload,photos) ON CONFLICT DO NOTHING;
+  IF NOT FOUND THEN RAISE EXCEPTION 'reservation_conflict'; END IF;
+  RETURN jsonb_build_object('id',item,'stage','draft');
+END $$;
+
+REVOKE ALL ON FUNCTION public.fs_launch_handover_check(uuid,uuid),public.fs_launch_handover(uuid,uuid,text[])
+  FROM PUBLIC,anon,authenticated,service_role;
+
 -- One attestation covers a human check of authority, photos, real unique
 -- airframe, condition, registration, current availability and contact details.
 CREATE OR REPLACE FUNCTION public.fs_intake_review(item uuid, actor uuid, decision text,
@@ -2515,7 +2598,8 @@ BEGIN
   END IF;
   PERFORM FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'invalid_admin'; END IF;
-  SELECT * INTO r FROM public.launch_reservations WHERE id=item AND stage='reserved' FOR UPDATE;
+  SELECT * INTO r FROM public.launch_reservations WHERE id=item AND (stage='reserved' OR
+    (stage='transferred' AND authentic AND NOT public.fs_market_open() AND accepted)) FOR UPDATE;
   IF NOT FOUND OR r.user_id=actor OR r.review_state NOT IN ('pending','approved')
      OR (accepted AND (r.is_test OR coalesce(r.details->>'rego','') !~* '^[A-Z0-9-]{3,16}$')) THEN
     RAISE EXCEPTION 'reservation_conflict';
@@ -2528,7 +2612,7 @@ BEGIN
       jsonb_build_object('state',r.review_state),jsonb_build_object('state',decision,'attested',accepted));
   INSERT INTO public.notifications(user_id,type,title,body,link)
     VALUES(r.user_id,'system',CASE WHEN accepted THEN 'Launch listing approved' ELSE 'Changes requested' END,
-      CASE WHEN accepted THEN 'Please confirm availability before launch.' ELSE btrim(note) END,'/list.html');
+      CASE WHEN accepted AND public.fs_market_open() THEN 'Confirm availability to publish your aircraft.' WHEN accepted THEN 'Please confirm availability before launch.' ELSE btrim(note) END,'/list.html');
   RETURN jsonb_build_object('id',item,'review_state',decision);
 END $$;
 
@@ -2540,24 +2624,28 @@ BEGIN
     RAISE EXCEPTION 'invalid_request';
   END IF;
   IF operation IN ('confirm','replace') THEN PERFORM public.fs_launch_check_seller(actor); END IF;
-  SELECT * INTO r FROM public.launch_reservations WHERE id=item AND user_id=actor AND stage='reserved' FOR UPDATE;
+  SELECT * INTO r FROM public.launch_reservations WHERE id=item AND user_id=actor AND (stage='reserved' OR
+    (stage='transferred' AND operation='confirm' AND NOT public.fs_market_open())) FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'reservation_conflict'; END IF;
   IF operation='replace' AND r.review_state='withdrawn' AND EXISTS (
-    SELECT FROM public.launch_reservations WHERE id=replacement AND user_id=actor AND stage='reserved' AND revision_of=item
+    SELECT FROM public.launch_reservations WHERE id=replacement AND user_id=actor AND stage='reserved' AND revision_of=item AND review_state IN ('pending','approved','rejected')
   ) THEN RETURN jsonb_build_object('id',item,'review_state','withdrawn'); END IF;
   IF r.review_state IN ('sold','withdrawn') THEN RAISE EXCEPTION 'reservation_conflict'; END IF;
   IF operation='confirm' THEN
     IF r.review_state<>'approved' OR NOT r.authentic THEN RAISE EXCEPTION 'reservation_conflict'; END IF;
     UPDATE public.launch_reservations SET confirmed_at=now() WHERE id=item;
     outcome:='approved';
+    IF public.fs_market_open() AND r.stage='reserved' THEN
+      PERFORM public.fs_publish_confirmed(item);
+    END IF;
   ELSE
     IF operation='replace' THEN
       -- A failed file check rolls back the change to the old listing too.
       UPDATE public.launch_reservations SET review_state='withdrawn',authentic=false,confirmed_at=NULL WHERE id=item;
-      PERFORM public.fs_launch_reserve(replacement,actor);
       UPDATE public.launch_reservations SET revision_of=item WHERE id=replacement AND user_id=actor AND id<>item
-        AND stage='reserved' AND review_state='pending' AND revision_of IS NULL AND submitted_at>=r.submitted_at AND NOT is_test;
+        AND stage='draft' AND review_state='pending' AND revision_of IS NULL AND created_at>=r.submitted_at AND NOT is_test;
       IF NOT FOUND THEN RAISE EXCEPTION 'reservation_conflict'; END IF;
+      PERFORM public.fs_launch_reserve(replacement,actor);
     END IF;
     outcome:=CASE WHEN operation='sold' THEN 'sold' ELSE 'withdrawn' END;
     UPDATE public.launch_reservations SET review_state=outcome,confirmed_at=NULL,authentic=false WHERE id=item;
@@ -2575,7 +2663,8 @@ GRANT EXECUTE ON FUNCTION public.fs_intake_manage(uuid,uuid,text,uuid),public.fs
 CREATE OR REPLACE VIEW public.fs_intake_quality WITH (security_barrier=true) AS
 WITH candidates AS (
   SELECT r.*,regexp_replace(upper(r.details->>'rego'),'[^A-Z0-9]','','g') AS mark
-  FROM public.launch_reservations r WHERE r.stage='reserved' AND NOT r.is_test
+  FROM public.launch_reservations r WHERE (r.stage='reserved' OR (r.stage='transferred' AND r.authentic))
+    AND NOT r.is_test
     AND r.review_state IN ('pending','approved')
 ), marks AS (
   SELECT mark,count(*) AS n FROM candidates GROUP BY mark
@@ -2586,15 +2675,25 @@ WITH candidates AS (
 SELECT c.id,c.user_id,c.review_state,c.confirmed_at,c.reviewed_at,c.reviewed_by,c.mark,
 CASE
   WHEN coalesce(length(c.mark),0)<3 THEN 'missing_registration'
+  WHEN c.stage='transferred' AND NOT EXISTS (
+    SELECT FROM public.aircraft a WHERE a.id=c.id AND a.user_id=c.user_id AND a.status='active'
+      AND a.expires_at>now() AND a.dealer_id IS NOT DISTINCT FROM p.dealer_id
+      AND (a.manufacturer,a.model,a.year,a.price,a.category,a.condition,a.state,a.city,a.ttaf,a.eng_hours,
+        a.rego,a.description) IS NOT DISTINCT FROM (c.details->>'manufacturer',c.details->>'model',
+        (c.details->>'year')::integer,(c.details->>'price')::integer,c.details->>'category',c.details->>'condition',
+        c.details->>'state',c.details->>'city',(c.details->>'ttaf')::numeric,(c.details->>'eng_hours')::numeric,
+        upper(c.details->>'rego'),c.details->>'description')
+      AND a.images=ARRAY(SELECT '/api/launch-photo/'||c.id::text||'/'||i FROM generate_series(0,c.photo_count-1) i)
+  ) THEN 'listing_changed'
   WHEN m.n>1 OR EXISTS (SELECT FROM photos x WHERE x.n>1 AND (c.details->'photo_hashes') ? x.hash)
-    OR EXISTS (SELECT FROM public.aircraft a WHERE a.id=c.id OR
-       regexp_replace(upper(a.rego),'[^A-Z0-9]','','g')=c.mark) THEN 'duplicate'
+    OR EXISTS (SELECT FROM public.aircraft a WHERE (a.id=c.id AND c.stage<>'transferred') OR
+       (a.id<>c.id AND regexp_replace(upper(a.rego),'[^A-Z0-9]','','g')=c.mark)) THEN 'duplicate'
   WHEN c.review_state<>'approved' OR NOT c.authentic OR c.reviewed_by=c.user_id OR c.reviewed_at IS NULL
     OR c.reviewed_at<now()-interval '30 days' OR c.reviewed_at>now() OR reviewer.id IS NULL THEN 'review_required'
   WHEN c.confirmed_at IS NULL OR c.confirmed_at<c.reviewed_at OR c.confirmed_at<now()-interval '48 hours'
     OR c.confirmed_at>now() THEN 'reconfirm'
   WHEN u.email_confirmed_at IS NULL OR u.email IS NULL OR p.suspended_at IS NOT NULL OR p.role='admin'
-    OR (p.account_type='business' AND (p.abn_verified_at IS NULL OR nullif(trim(p.abn),'') IS NULL
+    OR ((p.account_type='business' OR p.role='dealer' OR p.is_dealer OR p.pending_dealer OR p.dealer_id IS NOT NULL) AND (p.abn_verified_at IS NULL OR nullif(trim(p.abn),'') IS NULL
         OR lower(coalesce(p.abn_status,''))<>'active')) THEN 'seller_ineligible'
   WHEN NOT c.free_listing OR c.details->'authority' IS DISTINCT FROM 'true'::jsonb OR
     NOT (c.details ?& ARRAY['year','manufacturer','model','category','state','city','condition','price','ttaf','description'])
@@ -2606,7 +2705,9 @@ CASE
         AND (o.metadata->>'size')::bigint BETWEEN 1 AND 1900000
         AND o.user_metadata->>'sha256'=c.details->'photo_hashes'->>slot
     )) THEN 'photo_check'
-  ELSE 'eligible' END AS outcome
+  ELSE 'eligible' END AS outcome,
+  encode(sha256(convert_to(jsonb_build_array(c.id,c.user_id,c.details,c.photo_count,c.reviewed_by,
+    extract(epoch FROM c.reviewed_at),extract(epoch FROM c.confirmed_at),p.dealer_id,p.abn_verified_at AT TIME ZONE 'UTC')::text,'UTF8')),'hex') AS fingerprint
 FROM candidates c LEFT JOIN marks m ON m.mark=c.mark
 JOIN public.profiles p ON p.id=c.user_id JOIN auth.users u ON u.id=p.id
 LEFT JOIN public.profiles reviewer ON reviewer.id=c.reviewed_by AND reviewer.role='admin' AND reviewer.suspended_at IS NULL;
@@ -2618,17 +2719,63 @@ SELECT count(*) FILTER(WHERE outcome='eligible') AS qualifying_aircraft,
   count(*) FILTER(WHERE outcome='duplicate') AS conflicts,
   count(*) FILTER(WHERE outcome='reconfirm') AS awaiting_confirmation,
   count(*) FILTER(WHERE outcome='review_required') AS awaiting_review,
-  md5(string_agg(id::text||':'||extract(epoch FROM confirmed_at)::text,',' ORDER BY id) FILTER(WHERE outcome='eligible')) AS inventory_snapshot
+  encode(sha256(convert_to(string_agg(fingerprint,',' ORDER BY id) FILTER(WHERE outcome='eligible'),'UTF8')),'hex') AS inventory_snapshot
 FROM public.fs_intake_quality;
 REVOKE ALL ON public.fs_intake_quality,public.fs_intake_progress FROM PUBLIC,anon,authenticated;
 GRANT SELECT ON public.fs_intake_quality,public.fs_intake_progress TO service_role;
 
+-- Persist evidence of the explicit owner decision outside the API roles.
+-- The database can bind a decision to a snapshot. The operator and witness
+-- must verify the owner's actual signed direction and deployment independently.
+CREATE TABLE IF NOT EXISTS public.release_decisions (
+  reference text PRIMARY KEY CHECK (char_length(trim(reference)) BETWEEN 8 AND 120),
+  snapshot text NOT NULL CHECK (snapshot ~ '^[a-f0-9]{64}$'),
+  candidate text NOT NULL CHECK (candidate ~ '^[a-f0-9]{40}$'),
+  authorised_by uuid NOT NULL REFERENCES public.profiles(id),
+  approved_at timestamptz NOT NULL DEFAULT now(), used_at timestamptz
+);
+ALTER TABLE public.release_decisions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.release_decisions FROM PUBLIC,anon,authenticated,service_role;
+
+-- Same insert handles the initial batch and an individually reconfirmed late
+-- reservation. A service caller can only transfer after the market is open.
+CREATE OR REPLACE FUNCTION public.fs_publish_confirmed(target uuid) RETURNS bigint
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE total bigint;
+BEGIN
+  IF current_user='service_role' AND (target IS NULL OR NOT public.fs_market_open()) THEN
+    RAISE EXCEPTION 'market_closed';
+  END IF;
+    WITH qualifying AS (
+      SELECT q.id,q.user_id,p.dealer_id,r.details d,r.photo_count FROM public.fs_intake_quality q
+      JOIN public.launch_reservations r ON r.id=q.id JOIN public.profiles p ON p.id=q.user_id
+      WHERE q.outcome='eligible' AND r.stage='reserved' AND (target IS NULL OR r.id=target)
+    ), published AS (
+    INSERT INTO public.aircraft(id,user_id,dealer_id,title,manufacturer,model,year,category,condition,
+      price,state,city,ttaf,eng_hours,rego,description,images,status,featured,expires_at)
+    SELECT id,user_id,dealer_id,concat_ws(' ',d->>'year',d->>'manufacturer',d->>'model'),
+      d->>'manufacturer',d->>'model',(d->>'year')::integer,d->>'category',d->>'condition',
+      (d->>'price')::integer,d->>'state',d->>'city',(d->>'ttaf')::numeric,(d->>'eng_hours')::numeric,
+      upper(d->>'rego'),d->>'description',
+      ARRAY(SELECT '/api/launch-photo/'||id::text||'/'||i FROM generate_series(0,photo_count-1) i),
+      'active',false,now()+interval '60 days' FROM qualifying
+      RETURNING id,user_id
+    )
+    UPDATE public.launch_reservations r SET stage='transferred' FROM published a
+      WHERE r.id=a.id AND r.user_id=a.user_id AND r.stage='reserved';
+    GET DIAGNOSTICS total=ROW_COUNT;
+    IF target IS NOT NULL AND total<>1 THEN RAISE EXCEPTION 'inventory_changed'; END IF;
+    RETURN total;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_publish_confirmed(uuid) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_publish_confirmed(uuid) TO service_role;
+
 -- Postgres operator only. An out-of-band owner decision must be recorded and
 -- tied to the exact revalidated inventory snapshot. Opening publishes the same
 -- IDs in one transaction. Photos stay private behind a gated image endpoint.
-CREATE OR REPLACE FUNCTION public.fs_change_release(actor uuid, open_market boolean, owner_decision text, snapshot text)
+CREATE OR REPLACE FUNCTION public.fs_change_release(actor uuid, open_market boolean, owner_decision text, snapshot text, candidate text DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE previous public.market_release; stats record; reopened text; total bigint:=0;
+DECLARE previous public.market_release; stats record; total bigint:=0;
 BEGIN
   IF open_market IS NULL OR coalesce(length(btrim(owner_decision)),0) NOT BETWEEN 8 AND 120 THEN
     RAISE EXCEPTION 'decision_reference_required';
@@ -2650,34 +2797,29 @@ BEGIN
     IF EXISTS (SELECT FROM public.aircraft WHERE status IN ('active','sold')) THEN
       RAISE EXCEPTION 'review_existing_inventory';
     END IF;
-    WITH qualifying AS (
-      SELECT q.id,q.user_id,p.dealer_id,r.details d,r.photo_count FROM public.fs_intake_quality q
-      JOIN public.launch_reservations r ON r.id=q.id JOIN public.profiles p ON p.id=q.user_id
-      WHERE q.outcome='eligible'
-    )
-    INSERT INTO public.aircraft(id,user_id,dealer_id,title,manufacturer,model,year,category,condition,
-      price,state,city,ttaf,eng_hours,rego,description,images,status,featured,expires_at)
-    SELECT id,user_id,dealer_id,concat_ws(' ',d->>'year',d->>'manufacturer',d->>'model'),
-      d->>'manufacturer',d->>'model',(d->>'year')::integer,d->>'category',d->>'condition',
-      (d->>'price')::integer,d->>'state',d->>'city',(d->>'ttaf')::numeric,(d->>'eng_hours')::numeric,
-      upper(d->>'rego'),d->>'description',
-      ARRAY(SELECT '/api/launch-photo/'||id::text||'/'||i FROM generate_series(0,photo_count-1) i),
-      'active',false,now()+interval '60 days' FROM qualifying;
-    GET DIAGNOSTICS total=ROW_COUNT;
+    total:=public.fs_publish_confirmed(NULL);
     IF total<>stats.qualifying_aircraft THEN RAISE EXCEPTION 'inventory_changed'; END IF;
-    UPDATE public.launch_reservations r SET stage='transferred' WHERE stage='reserved'
-      AND EXISTS (SELECT FROM public.aircraft a WHERE a.id=r.id AND a.status='active');
   ELSIF open_market THEN
-    -- Relock preserves the inventory. A fresh reviewed snapshot is necessary
-    -- before returning to service and no ad can be recreated or resurrected.
-    SELECT count(*),md5(string_agg(a.id::text||':'||extract(epoch FROM r.confirmed_at)::text,',' ORDER BY a.id)) INTO total,reopened
-      FROM public.aircraft a JOIN public.launch_reservations r ON r.id=a.id
-      JOIN public.profiles p ON p.id=r.user_id JOIN auth.users u ON u.id=p.id
-      WHERE a.status='active' AND r.stage='transferred' AND r.authentic AND NOT r.is_test
-        AND r.user_id=a.user_id AND r.review_state='approved' AND p.suspended_at IS NULL
-        AND u.email_confirmed_at IS NOT NULL AND r.confirmed_at>=now()-interval '48 hours'
-        AND a.expires_at>now();
-    IF total<100 OR total<>(SELECT count(*) FROM public.aircraft WHERE status='active') OR snapshot IS DISTINCT FROM reopened THEN RAISE EXCEPTION 'fresh_approval_required'; END IF;
+    PERFORM FROM public.profiles p JOIN auth.users u ON u.id=p.id
+      WHERE EXISTS (SELECT FROM public.launch_reservations r WHERE r.user_id=p.id OR r.reviewed_by=p.id)
+      FOR SHARE OF p,u;
+    PERFORM FROM storage.objects WHERE bucket_id='launch-photos' FOR SHARE;
+    SELECT * INTO stats FROM public.fs_intake_progress;
+    IF stats.qualifying_aircraft<100 OR stats.inventory_snapshot IS DISTINCT FROM snapshot THEN
+      RAISE EXCEPTION 'fresh_approval_required';
+    END IF;
+    IF EXISTS (SELECT FROM public.aircraft a WHERE a.status='active' AND NOT EXISTS (
+       SELECT FROM public.fs_intake_quality q WHERE q.id=a.id AND q.outcome='eligible'
+    )) THEN RAISE EXCEPTION 'review_existing_inventory'; END IF;
+    PERFORM public.fs_publish_confirmed(NULL);
+    total:=stats.qualifying_aircraft;
+  END IF;
+  IF open_market THEN
+    UPDATE public.release_decisions d SET used_at=now() WHERE d.reference=owner_decision
+      AND d.snapshot=fs_change_release.snapshot AND d.candidate=fs_change_release.candidate
+      AND d.authorised_by=actor AND d.used_at IS NULL AND d.approved_at<=now()
+      AND d.approved_at>=now()-interval '30 minutes';
+    IF NOT FOUND THEN RAISE EXCEPTION 'owner_approval_required'; END IF;
   END IF;
   UPDATE public.market_release SET is_open=open_market,changed_at=now(),
     first_opened_at=CASE WHEN open_market THEN coalesce(first_opened_at,now()) ELSE first_opened_at END
@@ -2687,7 +2829,7 @@ BEGIN
       jsonb_build_object('decision',btrim(owner_decision),'count',total,'snapshot',snapshot));
   RETURN total;
 END $$;
-REVOKE ALL ON FUNCTION public.fs_change_release(uuid,boolean,text,text) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.fs_change_release(uuid,boolean,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
 
 -- Requires 2026_12_15_launch_control.sql. No auth user, profile or aircraft.
@@ -2909,4 +3051,467 @@ CREATE TRIGGER fs_guard_submission BEFORE INSERT ON public.listing_reports
 DROP TRIGGER IF EXISTS fs_guard_submission ON public.affiliate_leads;
 CREATE TRIGGER fs_guard_submission BEFORE INSERT ON public.affiliate_leads
   FOR EACH ROW EXECUTE FUNCTION public.fs_guard_submission();
+COMMIT;
+
+-- After launch control and buyer alerts. Operator only. No analytics endpoint,
+-- CRM import, personal attributes, arbitrary labels or marketing permission.
+BEGIN;
+CREATE TABLE IF NOT EXISTS public.measurement_signups (
+  user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  intent text NOT NULL CHECK (intent IN ('buyer','private','business','unknown')),
+  source text NOT NULL CHECK (source IN ('plane_sales','aus_flying','light_aircraft','aviation_trader',
+    'aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral',
+    'search','direct','unknown')),
+  is_test boolean NOT NULL DEFAULT false
+);
+ALTER TABLE public.measurement_signups ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.measurement_signups FROM PUBLIC,anon,authenticated,service_role;
+
+-- This is untrusted self-description. Never use it for authorisation or
+-- consent. A later login or user metadata edit must not rewrite a cohort.
+CREATE OR REPLACE FUNCTION public.fs_measure_signup() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE
+  meta jsonb := NEW.raw_user_meta_data;
+  kind text := 'unknown';
+  channel text := 'unknown';
+BEGIN
+  IF meta->>'registration_intent'='seller' AND meta->>'account_type' IN ('private','business') THEN
+    kind := meta->>'account_type';
+    IF meta->>'launch_source_v1' IN ('plane_sales','aus_flying','light_aircraft','aviation_trader',
+      'aviation_classifieds','aeromarket','aircraft24','sportpilot','australian_flying','club','referral','search','direct')
+    THEN channel := meta->>'launch_source_v1'; END IF;
+  ELSIF meta->>'registration_intent'='buyer' AND meta->>'account_type'='private' THEN
+    kind := 'buyer';
+  END IF;
+  INSERT INTO public.measurement_signups(user_id,intent,source) VALUES(NEW.id,kind,channel);
+  RETURN NEW;
+EXCEPTION WHEN OTHERS THEN
+  -- A reporting fault must not prevent account creation or log the payload.
+  RAISE WARNING 'Signup measurement unavailable';
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_measure_signup() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS fs_measure_signup ON auth.users;
+CREATE TRIGGER fs_measure_signup AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION public.fs_measure_signup();
+
+-- Only the operator can designate an account for test use. Run before
+-- fs_intake_event_trigger. Never rewrite an already submitted manifest.
+CREATE OR REPLACE FUNCTION public.fs_flag_test_reservation() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  IF TG_OP='UPDATE' AND OLD.stage<>'draft' THEN RETURN NEW; END IF;
+  IF (TG_OP='UPDATE' AND OLD.is_test)
+     OR EXISTS (SELECT FROM public.measurement_signups WHERE user_id=NEW.user_id AND is_test)
+     OR EXISTS (SELECT FROM public.launch_reservations
+                WHERE id=NEW.revision_of AND user_id=NEW.user_id AND is_test) THEN
+    NEW.is_test := true;
+  END IF;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_flag_test_reservation() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS fs_flag_test_reservation ON public.launch_reservations;
+CREATE TRIGGER fs_flag_test_reservation BEFORE INSERT OR UPDATE ON public.launch_reservations
+  FOR EACH ROW EXECUTE FUNCTION public.fs_flag_test_reservation();
+
+-- A single consistent read. Event dates cover the Brisbane calendar month.
+-- All mutable measures are separately labelled at capture, never backdated.
+CREATE OR REPLACE FUNCTION public.fs_measurement(month_start date) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='' AS $$
+DECLARE
+  period_from timestamptz;
+  period_to timestamptz;
+  prior_from timestamptz;
+  report jsonb;
+BEGIN
+  IF month_start IS NULL OR NOT isfinite(month_start) OR extract(day FROM month_start)<>1
+      OR month_start > (now() AT TIME ZONE 'Australia/Brisbane')::date THEN
+    RAISE EXCEPTION 'Use the first day of a current or past Brisbane month';
+  END IF;
+  period_from := month_start::timestamp AT TIME ZONE 'Australia/Brisbane';
+  period_to := (month_start + interval '1 month') AT TIME ZONE 'Australia/Brisbane';
+  prior_from := (month_start - interval '1 month') AT TIME ZONE 'Australia/Brisbane';
+
+  WITH RECURSIVE accounts AS (
+    SELECT p.id,p.created_at,coalesce(s.intent,'unknown') AS intent,coalesce(s.source,'unknown') AS source,
+      u.email_confirmed_at<=now() AND u.email IS NOT NULL AND p.suspended_at IS NULL AND
+      (CASE WHEN p.account_type='business' OR p.is_dealer OR p.pending_dealer OR p.dealer_id IS NOT NULL
+              OR p.role='dealer' OR s.intent='business'
+        THEN p.abn_verified_at<=now() AND nullif(trim(p.abn),'') IS NOT NULL AND lower(p.abn_status)='active'
+        ELSE true END) AS verified
+    FROM public.profiles p JOIN auth.users u ON u.id=p.id
+    LEFT JOIN public.measurement_signups s ON s.user_id=p.id
+    WHERE p.role IS DISTINCT FROM 'admin' AND s.is_test IS NOT TRUE
+  ), registrations AS (
+    SELECT *,intent IN ('private','business') AS seller FROM accounts
+    WHERE created_at>=period_from AND created_at<period_to AND created_at<=now()
+  ), alerts AS (
+    SELECT r.source FROM public.buyer_alert_requests r JOIN public.buyer_alerts b USING(email_hash)
+    WHERE NOT b.is_test AND r.confirmed_at>=period_from AND r.confirmed_at<period_to AND r.confirmed_at<=now()
+  ), intake AS (
+    SELECT r.id,r.user_id,r.revision_of,r.created_at,r.submitted_at,r.review_state,r.stage
+    FROM public.launch_reservations r JOIN accounts a ON a.id=r.user_id WHERE NOT r.is_test
+  ), releases AS (
+    SELECT is_open FROM public.market_release WHERE singleton
+  ), market AS (
+    SELECT a.id,a.user_id,a.created_at,
+      (SELECT is_open FROM releases) AND a.status='active' AND a.expires_at>now() AS active
+    FROM public.aircraft a JOIN accounts p ON p.id=a.user_id
+    WHERE NOT EXISTS (SELECT FROM public.launch_reservations r WHERE r.id=a.id AND r.is_test)
+  ), lineage AS (
+    -- Replacements are part of one intake. Publication keeps the same UUID.
+    SELECT id,user_id,id AS root FROM intake WHERE revision_of IS NULL
+    UNION ALL
+    SELECT r.id,r.user_id,l.root FROM intake r JOIN lineage l ON l.id=r.revision_of AND l.user_id=r.user_id
+  ), items AS (
+    SELECT * FROM lineage
+    UNION ALL
+    SELECT id,user_id,id FROM market m WHERE NOT EXISTS (SELECT FROM public.launch_reservations r WHERE r.id=m.id)
+  ), starts AS (
+    SELECT (submitted_at>=created_at AND submitted_at<period_to AND submitted_at<=now()) IS TRUE AS completed
+    FROM intake WHERE revision_of IS NULL AND created_at>=period_from AND created_at<period_to AND created_at<=now()
+  ), reviews AS (
+    SELECT item,occurred_at,event='approved' AS approved FROM public.launch_history
+    WHERE event IN ('approved','rejected')
+    UNION ALL
+    SELECT target_id,created_at,action='listing.approve' FROM public.admin_audit
+    WHERE target_type='aircraft' AND action IN ('listing.approve','listing.reject')
+  ), decisions AS (
+    SELECT i.root,i.user_id,min(r.occurred_at) AS first_review,
+      min(r.occurred_at) FILTER (WHERE r.approved) AS first_approval,
+      min(r.occurred_at) FILTER (WHERE NOT r.approved) AS first_rejection
+    FROM items i JOIN reviews r ON r.item=i.id WHERE r.occurred_at<=now() GROUP BY i.root,i.user_id
+  ), approvals AS (
+    SELECT d.*,a.source,min(d.first_approval) OVER (PARTITION BY d.user_id) AS seller_first
+    FROM decisions d JOIN accounts a ON a.id=d.user_id
+  ), monthly_approvals AS (
+    SELECT * FROM approvals WHERE first_approval>=period_from AND first_approval<period_to
+  ), monthly_reviews AS (
+    SELECT * FROM decisions WHERE first_review>=period_from AND first_review<period_to
+  ), channels AS (
+    SELECT source,count(*) FILTER (WHERE metric='signup') AS signups,
+      count(*) FILTER (WHERE metric='approval') AS approvals,
+      count(*) FILTER (WHERE metric='alert') AS alerts
+    FROM (
+      SELECT source,'signup' AS metric FROM registrations WHERE seller
+      UNION ALL SELECT source,'approval' FROM monthly_approvals
+      UNION ALL SELECT source,'alert' FROM alerts
+    ) events GROUP BY source
+  ), active_sellers AS (
+    SELECT user_id FROM market WHERE active
+    UNION SELECT user_id FROM intake WHERE stage='reserved' AND review_state='approved'
+  ), prior_sellers AS (
+    SELECT DISTINCT user_id FROM approvals WHERE first_approval>=prior_from AND first_approval<period_from
+  ), inbox AS (
+    SELECT m.active,e.status FROM public.enquiries e JOIN market m ON m.id=e.aircraft_id
+    WHERE e.type='enquiry' AND e.status IS DISTINCT FROM 'spam'
+      AND e.created_at>=period_from AND e.created_at<period_to AND e.created_at<=now()
+  )
+  SELECT jsonb_build_object(
+    'classification','unverified_extract',
+    'month_start',month_start,'timezone','Australia/Brisbane','month_closed',period_to<=now(),
+    'captured_at',now(),
+    'month',jsonb_build_object(
+      'seller_registrations',(SELECT count(*) FROM registrations WHERE seller),
+      'dealer_registrations',(SELECT count(*) FROM registrations WHERE intent='business'),
+      'buyer_registrations',(SELECT count(*) FROM registrations WHERE intent='buyer'),
+      'unknown_registrations',(SELECT count(*) FROM registrations WHERE intent='unknown'),
+      'buyer_alert_confirmations',(SELECT count(*) FROM alerts),
+      'intake_starts',(SELECT count(*) FROM starts),
+      'starts_submitted',(SELECT count(*) FROM starts WHERE completed),
+      'intake_completion_rate',(SELECT round(avg(completed::int),4) FROM starts),
+      'marketplace_creations',(SELECT count(*) FROM market m WHERE m.created_at>=period_from
+        AND m.created_at<period_to AND m.created_at<=now() AND NOT EXISTS (SELECT FROM intake i WHERE i.id=m.id)),
+      'first_approvals',(SELECT count(*) FROM monthly_approvals),
+      'first_approved_sellers',(SELECT count(DISTINCT user_id) FROM monthly_approvals WHERE seller_first>=period_from),
+      'first_reviews',(SELECT count(*) FROM monthly_reviews),
+      'first_review_passes',(SELECT count(*) FROM monthly_reviews
+        WHERE first_approval=first_review AND first_rejection IS DISTINCT FROM first_review)
+    ),
+    'by_source',coalesce((SELECT jsonb_object_agg(source,jsonb_build_object(
+      'seller_registrations',signups,'first_approvals',approvals,'buyer_alert_confirmations',alerts)) FROM channels),'{}'),
+    'at_capture',jsonb_build_object(
+      'market_open',(SELECT is_open FROM releases),
+      'verified_month_sellers',(SELECT count(*) FROM registrations WHERE seller AND verified),
+      'private_approved',(SELECT count(*) FROM intake WHERE stage='reserved' AND review_state='approved'),
+      'active_public',(SELECT count(*) FROM market WHERE active),
+      'eligible_aircraft',progress.qualifying_aircraft,'eligible_sellers',progress.qualifying_sellers,
+      'remaining_to_100',greatest(100-progress.qualifying_aircraft,0),
+      'pipeline',progress.in_pipeline,'conflicts',progress.conflicts,
+      'awaiting_review',progress.awaiting_review,'awaiting_confirmation',progress.awaiting_confirmation,
+      'prior_month_approved_sellers',(SELECT count(*) FROM prior_sellers),
+      'of_those_active',(SELECT count(*) FROM prior_sellers JOIN active_sellers USING(user_id)),
+      'month_nonspam_inbox',(SELECT count(*) FROM inbox),
+      'of_those_marked_qualified',(SELECT count(*) FROM inbox WHERE status='qualified'),
+      'month_inbox_on_active_public',(SELECT count(*) FROM inbox WHERE active),
+      'month_inbox_per_active_public',round((SELECT count(*) FROM inbox WHERE active)::numeric /
+        nullif((SELECT count(*) FROM market WHERE active),0),4)
+    )
+  ) INTO report FROM public.fs_intake_progress progress;
+  RETURN report;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_measurement(date) FROM PUBLIC,anon,authenticated,service_role;
+COMMIT;
+
+-- Requires launch control and buyer alerts. No backfill or network calls.
+BEGIN;
+
+-- Only a database operator may record evidence from an approved opt-in or
+-- reconcile a withdrawal. Changing the account mailbox invalidates consent.
+CREATE TABLE IF NOT EXISTS public.email_permissions (
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  programme text NOT NULL CHECK (programme IN ('onboarding','saved_search')),
+  email_hash text NOT NULL CHECK (email_hash ~ '^[0-9a-f]{64}$'),
+  consent_version text NOT NULL CHECK (consent_version=programme||'-v1'),
+  evidence_ref text NOT NULL CHECK (length(btrim(evidence_ref)) BETWEEN 8 AND 120),
+  consented_at timestamptz NOT NULL,
+  withdrawn_at timestamptz CHECK (withdrawn_at >= consented_at),
+  PRIMARY KEY (user_id,programme,consented_at)
+);
+CREATE TABLE IF NOT EXISTS public.email_suppressions (
+  email_hash text NOT NULL CHECK (email_hash ~ '^[0-9a-f]{64}$'),
+  scope text NOT NULL CHECK (scope IN ('all','promotions','onboarding','saved_search')),
+  reason text NOT NULL CHECK (reason IN ('unsubscribe','manual','bounce','complaint')),
+  suppressed_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY(email_hash,scope)
+);
+ALTER TABLE public.email_permissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_suppressions ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.email_permissions,public.email_suppressions FROM PUBLIC,anon,authenticated,service_role;
+
+-- Apply mailbox-level holds to direct notifications as well as cron jobs.
+-- Buyer-only withdrawal remains independent of transactional seller notices.
+CREATE OR REPLACE FUNCTION public.fs_mailbox_allowed(address text, programme text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  WITH recipient AS (
+    SELECT encode(sha256(convert_to(lower(btrim(address)),'UTF8')),'hex') AS fingerprint
+  )
+  SELECT address IS NOT NULL AND programme IN ('transactional','launch','listing','onboarding','saved_search')
+    AND NOT EXISTS (SELECT FROM public.email_suppressions s WHERE s.email_hash=r.fingerprint
+      AND (s.scope='all' OR (programme IN ('onboarding','saved_search') AND s.scope IN ('promotions',programme))))
+    AND NOT EXISTS (SELECT FROM public.buyer_alerts b WHERE b.email_hash=r.fingerprint
+      AND b.suppression_reason IN ('bounce','complaint'))
+  FROM recipient r
+$$;
+REVOKE ALL ON FUNCTION public.fs_mailbox_allowed(text,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_mailbox_allowed(text,text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.fs_delivery_recipient(owner_id uuid, programme text)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  WITH recipient AS (
+    SELECT u.email,encode(sha256(convert_to(lower(btrim(u.email)),'UTF8')),'hex') AS fingerprint
+    FROM auth.users u JOIN public.profiles p ON p.id=u.id
+    WHERE u.id=owner_id AND u.email_confirmed_at IS NOT NULL AND p.suspended_at IS NULL
+      AND u.email ~ '^[^[:space:]@,;<>]+@[^[:space:]@,;<>]+[.][^[:space:]@,;<>]+$'
+      AND length(u.email)<=254 AND programme IN ('launch','listing','onboarding','saved_search')
+      AND EXISTS (SELECT FROM public.market_release WHERE singleton AND
+        (is_open OR (programme='launch' AND first_opened_at IS NULL)))
+  )
+  SELECT r.email FROM recipient r
+  WHERE public.fs_mailbox_allowed(r.email,programme)
+    AND (programme IN ('launch','listing') OR (
+      SELECT c.email_hash=r.fingerprint AND c.withdrawn_at IS NULL
+      FROM public.email_permissions c WHERE c.user_id=owner_id AND c.programme=$2 AND c.consented_at<=now()
+      ORDER BY c.consented_at DESC LIMIT 1
+    ))
+$$;
+REVOKE ALL ON FUNCTION public.fs_delivery_recipient(uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_delivery_recipient(uuid,text) TO service_role;
+
+-- Check eligibility before the limit to avoid starving opted-in recipients.
+-- A no-match check advances the scan, never the last successful send.
+ALTER TABLE public.saved_searches ADD COLUMN IF NOT EXISTS last_checked_at timestamptz;
+CREATE OR REPLACE FUNCTION public.fs_optional_email_batch(programme text)
+RETURNS SETOF jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  WITH onboarding AS (
+    SELECT p.id,p.onboarding_step_sent,
+      CASE WHEN p.created_at>now()-interval '7 days' THEN 'day2' ELSE 'day7' END AS step
+    FROM public.fs_onboarding p
+    WHERE programme='onboarding' AND p.created_at<=now()-interval '2 days'
+      AND p.created_at>now()-interval '14 days'
+      AND NOT EXISTS (SELECT FROM public.launch_reservations r WHERE r.user_id=p.id AND r.stage<>'draft')
+  ), candidates AS (
+    SELECT id,jsonb_build_object('id',id,'user_id',id,'step',step) AS payload
+    FROM onboarding WHERE onboarding_step_sent IS DISTINCT FROM step
+      AND onboarding_step_sent IS DISTINCT FROM 'day7'
+      AND public.fs_delivery_recipient(id,programme) IS NOT NULL
+    UNION ALL
+    SELECT s.id,jsonb_build_object('id',s.id,'user_id',s.user_id,'name',s.name,
+      'filters',s.filters,'frequency',s.frequency,'last_sent_at',s.last_sent_at)
+    FROM public.saved_searches s WHERE programme='saved_search'
+      AND (s.frequency='daily' OR (s.frequency='weekly' AND extract(isodow FROM now() AT TIME ZONE 'UTC')=1))
+      AND (s.last_sent_at IS NULL OR s.last_sent_at<date_trunc('day',now(),'UTC'))
+      AND (s.last_checked_at IS NULL OR s.last_checked_at<date_trunc('day',now(),'UTC'))
+      AND public.fs_delivery_recipient(s.user_id,programme) IS NOT NULL
+  )
+  SELECT payload FROM candidates ORDER BY id LIMIT 32
+$$;
+REVOKE ALL ON FUNCTION public.fs_optional_email_batch(text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_optional_email_batch(text) TO service_role;
+
+-- Filter suppressed owners before bounding the reminder batch. Include old
+-- expiry notices too, so the worker can discard superseded events.
+CREATE OR REPLACE FUNCTION public.fs_listing_email_batch()
+RETURNS SETOF jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $$
+  WITH reminders AS (
+    SELECT a.id,a.user_id,a.title,a.expires_at FROM public.aircraft a
+    WHERE a.status='active' AND a.expires_at>now() AND a.expires_at<=now()+interval '7 days'
+      AND a.renewal_reminder_sent_at IS NULL AND public.fs_delivery_recipient(a.user_id,'listing') IS NOT NULL
+    ORDER BY a.expires_at,a.id LIMIT 16
+  ), notices AS (
+    SELECT n.id,n.expired_at,a.user_id,a.title,a.status,a.expires_at FROM public.expiry_notices n
+      JOIN public.aircraft a ON a.id=n.aircraft_id
+    WHERE public.fs_market_open()
+    ORDER BY n.expired_at,n.id LIMIT 16
+  )
+  SELECT to_jsonb(r) FROM reminders r UNION ALL SELECT to_jsonb(n) FROM notices n
+$$;
+REVOKE ALL ON FUNCTION public.fs_listing_email_batch() FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_listing_email_batch() TO service_role;
+
+-- Transactional outbox. No payload, review notes or clear-text addresses.
+CREATE TABLE IF NOT EXISTS public.launch_delivery (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  item uuid NOT NULL REFERENCES public.launch_reservations(id) ON DELETE CASCADE,
+  history_id bigint UNIQUE REFERENCES public.launch_history(id),
+  event text NOT NULL CHECK (event IN ('submitted','approved','rejected','reconfirm','transferred')),
+  email_hash text NOT NULL CHECK (email_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  due_at timestamptz NOT NULL DEFAULT now(),
+  first_attempt_at timestamptz,
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 4),
+  lease uuid,
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','leased','accepted','skipped','held')),
+  provider_id text UNIQUE CHECK (provider_id ~ '^[a-zA-Z0-9_-]{1,128}$'),
+  finished_at timestamptz,
+  CHECK ((event='transferred')=(history_id IS NULL)),
+  CHECK ((state='leased')=(lease IS NOT NULL)),
+  CHECK ((state='accepted')=(provider_id IS NOT NULL)),
+  CHECK ((state IN ('accepted','skipped','held'))=(finished_at IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS fs_one_launch_publication ON public.launch_delivery(item) WHERE event='transferred';
+CREATE INDEX IF NOT EXISTS fs_due_launch_mail ON public.launch_delivery(due_at,id) WHERE state IN ('pending','leased');
+CREATE INDEX IF NOT EXISTS fs_launch_history_by_item ON public.launch_history(item,id DESC);
+ALTER TABLE public.launch_delivery ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.launch_delivery FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.fs_queue_launch_delivery() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE kind text; reservation uuid; source_id bigint;
+BEGIN
+  IF TG_TABLE_NAME='launch_history' THEN
+    kind:=NEW.event; reservation:=NEW.item; source_id:=NEW.id;
+  ELSE
+    -- A legacy transfer to pending moderation is not a publication.
+    IF NOT EXISTS (SELECT FROM public.aircraft a WHERE a.id=NEW.id AND a.user_id=NEW.user_id
+      AND a.status='active') THEN RETURN NEW; END IF;
+    kind:='transferred'; reservation:=NEW.id;
+  END IF;
+  INSERT INTO public.launch_delivery(item,history_id,event,email_hash)
+    SELECT r.id,source_id,kind,encode(sha256(convert_to(lower(btrim(u.email)),'UTF8')),'hex')
+    FROM public.launch_reservations r JOIN auth.users u ON u.id=r.user_id
+    WHERE r.id=reservation AND NOT r.is_test AND u.email_confirmed_at IS NOT NULL AND u.email IS NOT NULL
+    ON CONFLICT DO NOTHING;
+  RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_queue_launch_delivery() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS fs_launch_history_mail ON public.launch_history;
+CREATE TRIGGER fs_launch_history_mail AFTER INSERT ON public.launch_history
+  FOR EACH ROW WHEN (NEW.event IN ('submitted','approved','rejected','reconfirm'))
+  EXECUTE FUNCTION public.fs_queue_launch_delivery();
+DROP TRIGGER IF EXISTS fs_launch_publication_mail ON public.launch_reservations;
+CREATE TRIGGER fs_launch_publication_mail AFTER UPDATE OF stage ON public.launch_reservations
+  FOR EACH ROW WHEN (NEW.stage='transferred' AND OLD.stage='reserved')
+  EXECUTE FUNCTION public.fs_queue_launch_delivery();
+
+-- An operator initiates a bounded revalidation wave when the actual launch
+-- window is known. No periodic reminders while the marketplace is waiting.
+CREATE OR REPLACE FUNCTION public.fs_request_reconfirmation(actor uuid, decision_ref text)
+RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE n integer;
+BEGIN
+  IF coalesce(length(btrim(decision_ref)),0) NOT BETWEEN 8 AND 120
+    OR NOT EXISTS (SELECT FROM public.profiles WHERE id=actor AND role='admin' AND suspended_at IS NULL)
+    THEN RAISE EXCEPTION 'decision_required'; END IF;
+  LOCK TABLE public.launch_reservations IN SHARE ROW EXCLUSIVE MODE;
+  IF NOT EXISTS (SELECT FROM public.market_release WHERE singleton AND NOT is_open AND first_opened_at IS NULL)
+    THEN RAISE EXCEPTION 'intake_closed'; END IF;
+  INSERT INTO public.launch_history(item,actor,event)
+    SELECT q.id,actor,'reconfirm' FROM public.fs_intake_quality q
+    WHERE q.outcome='reconfirm' AND public.fs_delivery_recipient(q.user_id,'launch') IS NOT NULL
+      AND NOT EXISTS (SELECT FROM public.launch_history h WHERE h.item=q.id
+        AND h.event='reconfirm' AND h.occurred_at>=now()-interval '48 hours')
+    ORDER BY q.id LIMIT 250;
+  GET DIAGNOSTICS n=ROW_COUNT;
+  INSERT INTO public.admin_audit(admin_id,action,target_type,target_id,after)
+    VALUES(actor,'launch.reconfirm','market_release',actor,
+      jsonb_build_object('decision',btrim(decision_ref),'queued',n));
+  RETURN n;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_request_reconfirmation(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Claim one message immediately before dispatch. A concurrent worker can
+-- never claim the same lease. Stale work is consumed within the same cap.
+CREATE OR REPLACE FUNCTION public.fs_claim_launch_delivery()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE job public.launch_delivery; destination text;
+BEGIN
+  IF NOT EXISTS (SELECT FROM public.market_release WHERE singleton AND (is_open OR first_opened_at IS NULL))
+    THEN RETURN NULL; END IF;
+  SELECT * INTO job FROM public.launch_delivery
+    WHERE state IN ('pending','leased') AND due_at<=now()
+    ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  -- Resolve uncertain outcomes manually before the provider deduplication
+  -- window expires. Never replay a stale backlog after enabling delivery.
+  IF job.attempts>=4 OR job.first_attempt_at<=now()-interval '20 hours'
+    OR job.created_at<=now()-interval '48 hours' THEN
+    UPDATE public.launch_delivery SET state='held',lease=NULL,finished_at=now() WHERE id=job.id;
+    RETURN jsonb_build_object('state','held');
+  END IF;
+  SELECT public.fs_delivery_recipient(r.user_id,'launch') INTO destination
+  FROM public.launch_reservations r
+  WHERE r.id=job.item AND NOT r.is_test AND r.free_listing
+    AND NOT EXISTS (SELECT FROM public.launch_history h WHERE h.item=r.id AND h.id>job.history_id
+      AND h.event IN ('submitted','approved','rejected','reconfirm'))
+    AND CASE job.event
+      WHEN 'transferred' THEN r.stage='transferred' AND r.review_state='approved' AND r.authentic
+        AND public.fs_market_open() AND EXISTS (SELECT FROM public.aircraft a
+          WHERE a.id=r.id AND a.user_id=r.user_id AND a.status='active' AND a.expires_at>now())
+      WHEN 'submitted' THEN r.stage='reserved' AND r.review_state='pending'
+      WHEN 'rejected' THEN r.stage='reserved' AND r.review_state='rejected'
+      ELSE r.stage='reserved' AND r.review_state='approved' AND r.authentic
+        AND r.reviewed_at BETWEEN now()-interval '30 days' AND now()
+        AND EXISTS (SELECT FROM public.profiles p WHERE p.id=r.reviewed_by AND p.role='admin'
+          AND p.id<>r.user_id AND p.suspended_at IS NULL)
+        AND (job.event='approved' OR (NOT public.fs_market_open()
+          AND (r.confirmed_at IS NULL OR r.confirmed_at<now()-interval '48 hours')))
+    END;
+  IF destination IS NULL OR encode(sha256(convert_to(lower(btrim(destination)),'UTF8')),'hex')<>job.email_hash THEN
+    UPDATE public.launch_delivery SET state='skipped',lease=NULL,finished_at=now() WHERE id=job.id;
+    RETURN jsonb_build_object('state','skipped');
+  END IF;
+  UPDATE public.launch_delivery SET lease=gen_random_uuid(),state='leased',attempts=attempts+1,
+    first_attempt_at=coalesce(first_attempt_at,now()),due_at=now()+interval '5 minutes'
+    WHERE id=job.id RETURNING * INTO job;
+  RETURN jsonb_build_object('state','leased','id',job.id,'lease',job.lease,'item',job.item,
+    'event',job.event,'recipient',destination);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.fs_finish_launch_delivery(job_id uuid, lease_id uuid, receipt text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+BEGIN
+  UPDATE public.launch_delivery
+  SET lease=NULL,provider_id=receipt,
+    state=CASE WHEN receipt IS NOT NULL THEN 'accepted' WHEN attempts>=4 THEN 'held' ELSE 'pending' END,
+    finished_at=CASE WHEN receipt IS NOT NULL OR attempts>=4 THEN now() END,
+    due_at=now()+CASE attempts WHEN 1 THEN interval '5 minutes' WHEN 2 THEN interval '20 minutes' ELSE interval '80 minutes' END
+  WHERE id=job_id AND state='leased' AND lease=lease_id;
+  RETURN FOUND;
+END $$;
+REVOKE ALL ON FUNCTION public.fs_claim_launch_delivery(),public.fs_finish_launch_delivery(uuid,uuid,text)
+  FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.fs_claim_launch_delivery(),public.fs_finish_launch_delivery(uuid,uuid,text)
+  TO service_role;
 COMMIT;

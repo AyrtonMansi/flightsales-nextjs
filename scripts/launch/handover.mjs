@@ -1,6 +1,5 @@
-// Offline operator tool, outside the public launch site. Only run after launch
-// approval for this one reviewed aircraft. Copies become public before the RPC
-// creates a pending listing. No keys, login tokens or seller data in arguments.
+// Retired public-copy implementation, retained for isolated legacy tests.
+// There is no operator entry point. Follow docs/RELEASE.md instead.
 import { createHash } from 'node:crypto'
 import { pathToFileURL } from 'node:url'
 
@@ -118,11 +117,12 @@ async function transfer(args, env, request) {
 // Prevent raw fetch errors, SQL responses or local environment values from
 // reaching the terminal. Unit tests inject a mock transport and synthetic env.
 export async function handover(args, env, request) {
+  if (!process.env.NODE_TEST_CONTEXT || !request || request === globalThis.fetch) throw new Error('Public-copy handover is retired.')
   try { return await transfer(args, env, request) }
   catch (error) { throw new Error(error instanceof Stop ? error.message : interrupted) }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  try { console.log(await handover(process.argv.slice(2), process.env, fetch)) }
-  catch (error) { console.error(error.message); process.exitCode = 1 }
+  console.error('Public-copy handover is retired. Follow docs/RELEASE.md for the private release procedure.')
+  process.exitCode = 1
 }
