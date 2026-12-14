@@ -45,7 +45,35 @@ function btn(href, label) {
   return `<a href="${escape(href)}" style="display:inline-block;background:#0a0a0a;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:600;font-size:14px;">${escape(label)}</a>`;
 }
 
+// The reference is the seller's existing reservation ID. Keep all aircraft
+// details and the reviewer's note inside the authenticated account.
+function launchNotice(reference, subject, message, published = false) {
+  const url = SITE + (published ? '/dashboard' : '/list.html');
+  const label = published ? 'Manage my aircraft' : 'Manage my listings';
+  return {
+    subject,
+    html: shell({
+      preheader: message,
+      body: `<h2>${escape(subject)}</h2><p>${escape(message)}</p>
+        <p>Listing reference <strong>${escape(reference)}</strong></p>
+        ${btn(url, label)}<p>For help, reply to this email and include your listing reference.</p>`,
+    }),
+    text: `${message}\n\nListing reference ${reference || ''}\n${label} at ${url}\n\nFor help, reply to this email and include your listing reference.`,
+  };
+}
+
 const TEMPLATES = {
+  'launch.submitted': v => launchNotice(v.reference, 'Your free FlightSales listing is secured',
+    'We received your aircraft details and photos for review. Your listing is private. There’s no listing fee and no card is needed. Sign in to check its status, make changes or withdraw it.'),
+  'launch.approved': v => launchNotice(v.reference, 'FlightSales approved your aircraft listing',
+    'Your listing has passed review. Sign in and open Manage my listings to confirm the aircraft is available and you authorise publication. We need your confirmation in the two days before publication. If the marketplace is already open, confirming can publish your listing immediately.'),
+  'launch.rejected': v => launchNotice(v.reference, 'Your FlightSales listing needs changes',
+    'We couldn’t approve your listing as submitted. It remains private. Sign in and open Manage my listings to see the reviewer’s note, edit your listing and submit it for review again. Your free listing is still available.'),
+  'launch.reconfirm': v => launchNotice(v.reference, 'Please confirm your aircraft is still available',
+    'We’re checking availability before launch. Sign in and open Manage my listings. If the aircraft is still available, check the details and confirm you authorise publication. Confirm in the two days before launch. If it has sold, mark it as sold.'),
+  'launch.transferred': v => launchNotice(v.reference, 'Your FlightSales aircraft listing is live',
+    'We published your free listing. Open your dashboard to manage it and check buyer enquiries. Please mark the aircraft as sold or withdraw it if it’s no longer available.', true),
+
   // 1. Buyer enquiry submitted → seller is notified
   'enquiry.seller': (v) => ({
     subject: `New enquiry on ${v.aircraftTitle || 'your listing'}`,
@@ -210,19 +238,20 @@ const TEMPLATES = {
     text: `Your FlightSales account has been suspended.\nReason: ${v.reason || 'No reason provided.'}\nContact FlightSales at ${SITE}/contact.`,
   }),
 
-  // 11. Saved-search digest (placeholder for v1.5)
+  // Optional digests require separately recorded permission.
   'search.digest': (v) => ({
-    subject: `${v.matchCount} new aircraft match your saved search`,
+    subject: `${v.matchCount} new aircraft ${v.matchCount === 1 ? 'matches' : 'match'} your saved search`,
     html: shell({
       preheader: `New listings matching "${v.searchName}".`,
       body: `
         <h2 style="font-size:18px;margin:0 0 12px;">New matches for ${escape(v.searchName)}</h2>
-        <p style="margin:0 0 14px;">Since your last digest, <strong>${v.matchCount} new aircraft</strong> match your saved search.</p>
+        <p style="margin:0 0 14px;">We found <strong>${escape(v.matchCount)} new aircraft</strong> for your saved search.</p>
         <p style="margin:0 0 20px;">${btn(`${SITE}/buy${v.queryString ? `?${v.queryString}` : ''}`, 'View matches')}</p>
-        <p style="margin:0;color:#71717a;font-size:13px;">You can change your alert preferences in your dashboard.</p>
+        <p>Reply “unsubscribe” to stop FlightSales saved search emails.</p>
       `,
     }),
-    text: `${v.matchCount} new aircraft match your saved search "${v.searchName}". View: ${SITE}/buy` + (v.queryString ? '?'+v.queryString : ''),
+    text: `We found ${v.matchCount} new aircraft for your saved search "${v.searchName}". View matches at ${SITE}/buy` +
+      (v.queryString ? '?'+v.queryString : '') + '\n\nReply “unsubscribe” to stop FlightSales saved search emails.',
   }),
 
   // Lead delivery — sent to the partner's lead_email when method='email'.
@@ -283,9 +312,10 @@ const TEMPLATES = {
       preheader: 'Gather your aircraft details and photos.',
       body: `<h2>Preparing your aircraft listing</h2>
         <p>Gather the aircraft details, current hours, asking price and recent photos you have permission to publish. Check the information before submitting it for review.</p>
-        ${btn(SITE+'/sell', 'Prepare listing')}`,
+        ${btn(SITE+'/sell', 'Prepare listing')}
+        <p>Reply “unsubscribe” to stop FlightSales listing tips.</p>`,
     }),
-    text: `Gather your aircraft details, asking price, current hours and recent authorised photos. Prepare your listing at ${SITE}/sell`,
+    text: `Gather your aircraft details, asking price, current hours and recent authorised photos. Prepare your listing at ${SITE}/sell\n\nReply “unsubscribe” to stop FlightSales listing tips.`,
   }),
   'onboarding.day7': () => ({
     subject: 'Help with a FlightSales listing',
@@ -293,9 +323,10 @@ const TEMPLATES = {
       preheader: 'Ask about photos, specifications or submitting a listing.',
       body: `<h2>Need help with a listing?</h2>
         <p>Use the FlightSales contact form to ask about photos, specifications or submitting a listing. Leave out payment details, private logbooks and identity documents.</p>
-        ${btn(SITE+'/contact', 'Contact FlightSales')}`,
+        ${btn(SITE+'/contact', 'Contact FlightSales')}
+        <p>Reply “unsubscribe” to stop FlightSales listing tips.</p>`,
     }),
-    text: `Ask about photos, specifications or submitting a listing at ${SITE}/contact. Leave out payment details, private logbooks and identity documents.`,
+    text: `Ask about photos, specifications or submitting a listing at ${SITE}/contact. Leave out payment details, private logbooks and identity documents.\n\nReply “unsubscribe” to stop FlightSales listing tips.`,
   }),
 };
 

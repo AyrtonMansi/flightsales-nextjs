@@ -270,8 +270,11 @@ test('templates, policies and contact copy avoid deadlines and unverified identi
 
 test('transactional sender never copies a global BCC mailbox', async () => {
   let sent
-  const mail = load('lib/email.js', { '@supabase/supabase-js': {}, './emailTemplates': load('lib/emailTemplates.js') },
-    { RESEND_API_KEY: 'synthetic', EMAIL_FROM: 'sender@example.test', EMAIL_BCC_ADMIN: 'never@example.test' },
+  const client = { rpc: () => ({ abortSignal: () => ({ data: true }) }) }
+  const mail = load('lib/email.js', { '@supabase/supabase-js': { createClient: () => client }, './emailTemplates': load('lib/emailTemplates.js') },
+    { VERCEL_ENV: 'production', TRANSACTIONAL_EMAILS_ENABLED: 'true', NEXT_PUBLIC_SUPABASE_URL: 'https://db.invalid',
+      SUPABASE_SERVICE_ROLE_KEY: 'synthetic', RESEND_API_KEY: 'synthetic', EMAIL_FROM: 'FlightSales <test@flightsales.com.au>',
+      EMAIL_REPLY_TO: 'test@flightsales.com.au', EMAIL_BCC_ADMIN: 'never@example.test' },
     async (_url, options) => { sent = JSON.parse(options.body); return Response.json({ id: 'accepted' }) })
   const result = await mail.sendEmail({ to: seller.email, template: 'enquiry.seller', vars: { message: 'Test' }, deliveryKey: 'synthetic' })
   assert.equal(result.ok, true)

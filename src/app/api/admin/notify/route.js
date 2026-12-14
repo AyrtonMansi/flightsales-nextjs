@@ -14,7 +14,7 @@ const EVENTS = new Set([
 
 // In-app notification metadata per event.
 const INAPP = {
-  'listing.approved': (v) => ({ title: `Listing approved: ${v.aircraftTitle || ''}`, body: 'Your listing is now live.', link: `/listings/${v.aircraftId || ''}` }),
+  'listing.approved': (v) => ({ title: `Listing approved: ${v.aircraftTitle || ''}`, body: 'Your listing has passed review. Check its publication status in your dashboard.', link: '/dashboard' }),
   'listing.rejected': (v) => ({ title: `Listing needs changes: ${v.aircraftTitle || ''}`, body: v.reason || 'Reason: not provided.', link: '/dashboard' }),
   'dealer_app.approved': (v) => ({ title: 'Dealer application approved', body: `${v.businessName || 'Your business'} is now a verified dealer.`, link: '/dashboard' }),
   'dealer_app.rejected': (v) => ({ title: 'Dealer application not approved', body: v.reason || 'See email for details.', link: '/dashboard' }),
