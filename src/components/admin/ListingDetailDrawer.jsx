@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import Image from 'next/image';
+import ManagedListingPhoto from '../ManagedListingPhoto';
 import StatusBadge from './StatusBadge';
 
 // Right-side drawer showing the full listing for moderation. Replaces the
@@ -79,10 +79,12 @@ export default function ListingDetailDrawer({
           {/* Photo strip */}
           {images.length > 0 ? (
             <div className="fs-drawer-photos">
-              {images.slice(0, 6).map((src, i) => (
+              {images.slice(0, 8).map((src, i) => (
                 <div key={i} className="fs-drawer-photo">
-                  <Image
-                    src={src} unoptimized={src?.startsWith('/api/launch-photo/')}
+                  <ManagedListingPhoto
+                    listingId={listing.id}
+                    review
+                    src={src}
                     alt={`Photo ${i + 1}`}
                     fill
                     sizes="220px"
