@@ -1,7 +1,7 @@
 import DealersRoute from '@/components/routes/DealersRoute';
 import { fetchDealers } from '@/lib/server/listings';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Aircraft dealers in Australia',

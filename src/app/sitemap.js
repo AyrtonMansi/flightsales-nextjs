@@ -6,10 +6,10 @@ import {
   makeForName, familyForModel,
 } from '@/lib/landing';
 
-// Rebuilt at most hourly. Lists only URLs that resolve: static pages, every
+// Lists only URLs that resolve, including static pages, every
 // live listing, verified dealers, published articles, and the search landing
 // pages that currently have stock.
-export const revalidate = 3600;
+export const dynamic = 'force-dynamic';
 
 const url = (path) => `${SITE_URL}${path === '/' ? '' : path}`;
 

@@ -28,11 +28,16 @@ same list for local use.
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | Enquiry, contact, report and partner-lead forms are rejected |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RATELIMIT_PEPPER` | Public write routes return 503 |
 
-### Pre-launch gate
+### Hosted release and legacy gate
+
+Follow [the controlled release procedure](RELEASE.md). In production, the
+proxy and database control public access. These historic password settings
+do not open or close the integrated deployment. Retain their protection
+on older deployments until those have been retired.
 
 | Name | Purpose |
 |---|---|
-| `SITE_PASSWORD_PROTECTED` | `true` (default) shows the password wall and serves `noindex`; `false` opens the site |
+| `SITE_PASSWORD_PROTECTED` | Legacy local password wall only |
 | `SITE_PASSWORD` | The password for the wall. Server only |
 
 ### Optional
@@ -121,47 +126,30 @@ and both Playwright suites.
 
 ## Going live
 
-The site ships behind a password wall. To open it:
-
-1. Confirm every variable under *Required* and *Required in production* is
-   set, the Resend sending domain is verified, and the domain points at
-   Vercel with a valid certificate.
-2. With the wall still up, walk the core journey on the real domain: sign up
-   and confirm by email; sign in with Google; create a listing with photos;
-   approve it in `/admin`; find it on `/buy` in a private window; send an
-   enquiry and confirm both emails arrive; report a listing; mark it sold
-   from the dashboard.
-3. Set `SITE_PASSWORD_PROTECTED=false` and redeploy. That one change removes
-   the wall, switches pages from `noindex` to indexable, and makes
-   `robots.txt` advertise the sitemap.
-4. Verify:
-
-   ```bash
-   curl -s https://flightsales.com.au/robots.txt
-   ```
-
-   ```bash
-   curl -s https://flightsales.com.au/api/health
-   ```
-
-5. Submit `https://flightsales.com.au/sitemap.xml` in Google Search Console.
-
-To put the wall back, set the variable to `true` and redeploy.
+See [Release and recovery](RELEASE.md) for the required code-first order,
+owner authorisations, both hosts, the 100-aircraft release and relock. A
+landing deployment leaves the marketplace closed. See [seller intake](COMING-SOON.md),
+[buyer alerts](BUYER-ALERTS.md), [measurement](MEASUREMENT.md) and
+[email controls](DELIVERY.md) before activating any campaign.
 
 ## Scheduled jobs
 
-Registered from `vercel.json`; visible under Project → Cron Jobs. Each can be
-run on demand from there. They return 401 without the correct `CRON_SECRET`.
+Check the project schedule against `vercel.json`. The delivery route is
+available while closed. Marketplace-only routes return 404 while closed.
+Reachable jobs require `CRON_SECRET` and reject unauthorised requests.
 
-| Job | Daily (UTC) | If it fails |
+| Job | Daily target UTC | Action |
 |---|---|---|
-| `/api/cron/expire-listings` | 09:00 | Listings stay live past expiry; safe to re-run |
-| `/api/cron/saved-search-digest` | 09:30 | Digest emails are skipped for the day |
-| `/api/cron/onboarding-emails` | 10:00 | Onboarding emails are delayed a day |
+| `/api/cron/expire-listings` | 09:00 | Reconcile expired listings and notification attempts |
+| `/api/cron/launch-delivery` | 09:15 | Monitor the bounded queue and retry within the documented window |
+
+Saved-search and onboarding handlers have no active schedule. Direct and
+scheduled mail require separate approval, sender verification, explicit flags
+and suppression checks. Plan sufficient worker frequency before intake.
 
 ## Monitoring
 
-- `GET /api/health` returns `{ ok, status }` and a 503 when a dependency is
+- Once the market is open, `GET /api/health` returns `{ ok, status }` and a 503 when a dependency is
   down. With `Authorization: Bearer $CRON_SECRET` it also returns the result
   of each check. Point an uptime monitor at it.
 - Vercel function logs carry server errors, prefixed by route

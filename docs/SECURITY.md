@@ -206,7 +206,8 @@ upload flag is set.
   (`'unsafe-inline'`), which Next.js needs without a nonce pipeline. It
   blocks third-party script origins and framing, but not an injected inline
   script. Adopting nonces would close that.
-- **The pre-launch password wall is not access control.** It hides the UI
+- In the integrated release, the proxy and restrictive aircraft policy govern public access. Follow [the release runbook](RELEASE.md).
+- **The legacy password wall is not access control.** It hides the UI
   from casual visitors; it does not gate `/api/*` or the database. Do not
   put anything behind it that row-level security would not protect anyway.
 - **Enquiry and contact content is stored and emailed as plain text**,

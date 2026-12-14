@@ -73,7 +73,7 @@ export default function AircraftImage({
       >
         {hasImage ? (
           <Image
-            src={imageUrl}
+            src={imageUrl} unoptimized={imageUrl?.startsWith('/api/launch-photo/')}
             alt={`${listing.title || "Aircraft"} — photo ${index + 1} of ${images.length}`}
             fill
             sizes={
@@ -146,7 +146,7 @@ export default function AircraftImage({
               aria-pressed={index === photoIndex}
               onClick={() => setIndex(photoIndex)}
             >
-              <Image src={src} alt="" fill sizes="96px" style={{ objectFit: "cover" }} />
+              <Image src={src} unoptimized={src?.startsWith('/api/launch-photo/')} alt="" fill sizes="96px" style={{ objectFit: "cover" }} />
             </button>
           ))}
         </div>
@@ -183,7 +183,7 @@ export default function AircraftImage({
             <div className="fs-photo-full">
               {hasImage ? (
                 <Image
-                  src={imageUrl}
+                  src={imageUrl} unoptimized={imageUrl?.startsWith('/api/launch-photo/')}
                   alt={`${listing.title || "Aircraft"} — photo ${index + 1}`}
                   fill
                   sizes="95vw"

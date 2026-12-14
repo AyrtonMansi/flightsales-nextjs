@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Icons } from '../Icons';
 import { supabase } from '../../lib/supabase';
+import IntakeTab from '../admin/tabs/IntakeTab';
 import ReportsTab from '../admin/tabs/ReportsTab';
 import ListingsTab from '../admin/tabs/ListingsTab';
 import UsersTab from '../admin/tabs/UsersTab';
@@ -55,6 +56,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'listings', label: 'Listings', badge: counts.listingsPending },
+    { id: 'intake', label:'Launch inventory' },
     { id: 'reports', label:'Reports', badge:counts.reports },
     { id: 'users', label: 'Users' },
     { id: 'dealers', label: 'Dealer applications', badge: counts.dealerAppsPending },
@@ -127,7 +129,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
                   <OpsCard label="Listings pending" value={counts.listingsPending} description="Aircraft waiting for moderation before publication." action="Review" onClick={() => setActiveTab('listings')} tone={counts.listingsPending ? 'attention' : 'neutral'} />
                   <OpsCard label="Dealer applications" value={counts.dealerAppsPending} description="Business accounts waiting for an admin decision." action="Review" onClick={() => setActiveTab('dealers')} tone={counts.dealerAppsPending ? 'attention' : 'neutral'} />
                   <OpsCard label="New enquiries" value={counts.enquiriesNew} description="Marketplace enquiries not yet progressed." action="Open" onClick={() => setActiveTab('enquiries')} tone={counts.enquiriesNew ? 'urgent' : 'neutral'} />
-                  <OpsCard label="New partner leads" value={counts.leadsNew} description="Non-aircraft enquiries requiring follow-up." action="Open" onClick={() => setActiveTab('leads')} tone={counts.leadsNew ? 'attention' : 'neutral'} />
+                  <OpsCard label="New contact requests" value={counts.leadsNew} description="Support and partner requests requiring follow-up." action="Open" onClick={() => setActiveTab('leads')} tone={counts.leadsNew ? 'attention' : 'neutral'} />
                 </div>
 
                 <div className="fs-dash-overview-grid">
@@ -170,6 +172,7 @@ const AdminPage = ({ user, setPage, signOut }) => {
             {activeTab === 'leads' && <LeadsTab />}
             {activeTab === 'affiliates' && <AffiliatesTab />}
             {activeTab === 'content' && <ContentTab />}
+            {activeTab === 'intake' && <IntakeTab />}
             {activeTab === 'reports' && <ReportsTab onChange={()=>refresh(r=>r+1)} />}
             {activeTab === 'audit' && <AuditTab />}
           </div>

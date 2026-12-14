@@ -1,0 +1,73 @@
+import { requireAdmin } from '@/lib/requireAdmin';
+import { createHash } from 'node:crypto';
+
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
+const json=(data,status=200)=>Response.json(data,{status,headers});
+const denied=()=>json({error:'forbidden'},403);
+const missing=()=>json({error:'unavailable'},503);
+const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const states=['pending','approved','rejected','withdrawn','sold'];
+export const dynamic='force-dynamic';
+
+export async function GET(request) {
+  try {
+    const auth=await requireAdmin(request);
+    if (!auth?.user.email_confirmed_at) return denied();
+    const client=auth.adminC;
+    const params=new URL(request.url).searchParams;
+    const id=params.get('id');
+    if (id!==null) {
+      const slot=params.get('slot');
+      if (!uuid.test(id) || !/^[0-7]$/.test(slot||'')) return denied();
+      const {data:r}=await client.from('launch_reservations').select('id,user_id,photo_count,details')
+        .eq('id',id).in('stage',['reserved','transferred']).in('review_state',['pending','approved']).eq('is_test',false).maybeSingle();
+      if (!r || Number(slot)>=r.photo_count) return denied();
+      const {data:blob}=await client.storage.from('launch-photos').download(r.user_id+'/'+id+'/'+slot);
+      if (!blob || blob.type!=='image/jpeg'||blob.size>1900000) return missing();
+      const bytes=await blob.arrayBuffer();
+      if (createHash('sha256').update(new Uint8Array(bytes)).digest('hex')!==r.details.photo_hashes[slot]) return missing();
+      return new Response(bytes,{headers:{...headers,'Content-Type':'image/jpeg','Content-Security-Policy':"default-src 'none'"}});
+    }
+    const filter=params.get('state')||'pending';
+    const page=Number(params.get('page')||0);
+    if (!states.includes(filter)||!Number.isSafeInteger(page)||page<0||page>100000) return json({error:'invalid_page'},400);
+    const [stats,queue]=await Promise.all([
+      client.from('fs_intake_progress').select('*').single(),
+      client.from('launch_reservations')
+        .select('id,user_id,stage,details,review_note,confirmed_at,reviewed_at,photo_count,submitted_at',{count:'exact'})
+        .in('stage',filter==='approved'?['reserved','transferred']:['reserved']).eq('is_test',false).eq('review_state',filter)
+        .order('submitted_at').order('id').range(page*20,page*20+19),
+    ]);
+    if (stats.error || queue.error) return missing();
+    const ids=queue.data.map(r=>r.id);
+    const quality=ids.length ? await client.from('fs_intake_quality').select('id,outcome').in('id',ids) : {data:[]};
+    if (quality.error) return missing();
+    const outcomes=new Map(quality.data.map(r=>[r.id,r.outcome]));
+    const items=queue.data.map(row=>{
+      const details={...row.details};
+      delete details.photo_hashes;
+      return {...row,details,outcome:outcomes.get(row.id)||filter};
+    });
+    return json({progress:stats.data,count:queue.count,items});
+  } catch { return missing(); }
+}
+
+export async function POST(request) {
+  try {
+    const auth=await requireAdmin(request);
+    if (!auth?.user.email_confirmed_at) return denied();
+    if (!request.headers.get('content-type')?.startsWith('application/json') ||
+      Number(request.headers.get('content-length'))>4096) return json({error:'invalid'},400);
+    const body=await request.json().catch(()=>null);
+    if (!uuid.test(body?.id)||!['approved','rejected'].includes(body?.decision) ||
+        (body.decision==='approved' ? body.attest!==true : typeof body.note!=='string'||body.note.trim().length<5||body.note.length>500)) {
+      return json({error:'invalid'},400);
+    }
+    const {data,error}=await auth.adminC.rpc('fs_intake_review',{
+      item:body.id, actor:auth.user.id, decision:body.decision, attest:body.attest===true,
+      note:body.decision==='rejected'?body.note.trim():null,
+    });
+    if (error||data?.review_state!==body.decision) return json({error:'review_unconfirmed'},409);
+    return json({id:data.id,state:data.review_state});
+  } catch {return missing();}
+}

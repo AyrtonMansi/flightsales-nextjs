@@ -1,7 +1,7 @@
 import NewsPage from '@/components/pages/NewsPage';
 import { fetchNews } from '@/lib/server/listings';
 
-export const revalidate = 300;
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Aviation news',

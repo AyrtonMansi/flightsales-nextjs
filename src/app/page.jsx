@@ -3,9 +3,8 @@ import JsonLd from '@/components/JsonLd';
 import { fetchHomeData } from '@/lib/server/listings';
 import { graph, organization, website } from '@/lib/structuredData';
 
-// Featured, latest listings, dealers and news are rendered into the HTML and
-// refreshed at most once a minute.
-export const revalidate = 60;
+// Render inventory at request time so an offline build cannot freeze an empty launch.
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: { absolute: "FlightSales | Australia's marketplace for aircraft" },

@@ -82,7 +82,7 @@ export default function ListingDetailDrawer({
               {images.slice(0, 6).map((src, i) => (
                 <div key={i} className="fs-drawer-photo">
                   <Image
-                    src={src}
+                    src={src} unoptimized={src?.startsWith('/api/launch-photo/')}
                     alt={`Photo ${i + 1}`}
                     fill
                     sizes="220px"
