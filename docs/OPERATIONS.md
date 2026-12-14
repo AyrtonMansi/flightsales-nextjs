@@ -45,7 +45,7 @@ on older deployments until those have been retired.
 | Name | Purpose |
 |---|---|
 | `ABR_GUID` | ABN verification for business accounts (free, from abr.business.gov.au). Without it verification returns 503 and business accounts cannot list |
-| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Tidies unfamiliar rows in dealer CSV imports. Sends the row's make, model, year, registration and the first 200 characters of its description to the Anthropic API |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional AI suggestions for dealer CSV imports. Off by default. Only an explicit request shares make, model, year and category for rows needing review with Anthropic. Keep unset until usage costs and data processing are approved |
 | `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_APP_VERSION` | Browser error reporting |
 | `NEXT_PUBLIC_PLAUSIBLE_DOMAIN` | Analytics |
 
