@@ -154,6 +154,20 @@ test('direct mail requires its own approval, a single recipient and a successful
 })
 
 const enabled = { LAUNCH_EMAILS_ENABLED: 'true' }
+test('a new hold or lost eligibility during provider backoff prevents a second handoff',async()=>{
+  for(const next of [()=>({data:false}),()=>({error:true}),()=>{throw new Error('timeout')}]){
+    let checks=0
+    const f=fixture({jobs:[job()],env:enabled,
+      rpc(name){if(name==='fs_mailbox_allowed'&&++checks===2)return next()},
+      provider(index){return index===1?new Response(null,{status:503}):Response.json({id:'unexpected'})},
+    })
+    const {body}=await f.run()
+    assert.equal(checks,2)
+    assert.equal(f.requests.length,1)
+    assert.equal(body.sent,0)
+    assert.equal(f.calls.find(c=>c.name==='fs_finish_launch_delivery').args.receipt,null)
+  }
+})
 test('a transport timeout, a lost write and a replacement lease preserve one provider key and body', async () => {
   const first = fixture({ jobs: [job()], env: enabled,
     rpc: name => name === 'fs_finish_launch_delivery' ? { error: 'provider detail' } : undefined,

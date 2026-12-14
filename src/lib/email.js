@@ -92,6 +92,18 @@ export async function sendEmail({ to, template, vars = {}, replyTo, deliveryKey,
     if (Date.now() + delay + timeout > providerDeadline) { failure = 'deadline'; break; }
     if (delay) await new Promise(resolve=>setTimeout(resolve,delay));
     if (Date.now() + timeout > providerDeadline) { failure = 'deadline'; break; }
+    if (attempt) {
+      // A provider complaint or opt-out can arrive during backoff. Do not
+      // resend based on an earlier decision or use the receipt time budget.
+      const budget = Math.min(3000, providerDeadline - Date.now() - timeout);
+      if (budget <= 0) { failure = 'deadline'; break; }
+      try {
+        const { data, error } = await db.rpc('fs_mailbox_allowed', { address: to, programme })
+          .abortSignal(AbortSignal.timeout(budget));
+        if (error || data !== true) { failure = 'delivery_blocked'; break; }
+      } catch { failure = 'delivery_unavailable'; break; }
+      if (Date.now() + timeout > providerDeadline) { failure = 'deadline'; break; }
+    }
     try {
       const res=await fetch(RESEND_ENDPOINT,{
         method:'POST',body,redirect:'error',signal:AbortSignal.timeout(timeout),
