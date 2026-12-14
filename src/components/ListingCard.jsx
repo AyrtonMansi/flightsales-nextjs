@@ -7,7 +7,7 @@ import { formatPriceFull, formatHours, timeAgo, isJustListed, getCategoryDisplay
 import { listingPath } from '../lib/routes';
 
 const ListingCard = ({ listing, onSave, saved, onQuickLook, priority = false }) => {
-  const { items, toggle } = useCompare();
+  const { items, toggle, ready: comparisonReady } = useCompare();
   const compared = items.some(item => item.id === listing.id);
   const dealerName = listing.dealer?.name || (typeof listing.dealer === 'string' ? listing.dealer : null);
   const dealerVerified = listing.dealer && typeof listing.dealer === 'object' && listing.dealer.verified === true;
@@ -71,7 +71,7 @@ const ListingCard = ({ listing, onSave, saved, onQuickLook, priority = false }) 
             {!isNew && <span className="fs-card-foot-age">{timeAgo(listing.created_at || listing.created)}</span>}
           </div>
         </div>
-        <button type="button" className="fs-card-compare" aria-pressed={compared} onClick={() => toggle(listing)}><span aria-hidden="true">{compared ? '✓' : '+'}</span> {compared ? 'Added to compare' : 'Compare aircraft'}</button>
+        <button type="button" className="fs-card-compare" disabled={!comparisonReady} aria-pressed={compared} onClick={() => toggle(listing)}><span aria-hidden="true">{compared ? '✓' : '+'}</span> {compared ? 'Added to compare' : 'Compare aircraft'}</button>
       </div>
     </article>
   );

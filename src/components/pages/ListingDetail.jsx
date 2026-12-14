@@ -32,7 +32,7 @@ function SpecTable({ rows }) {
 
 const ListingDetail = ({ listing, similar = [], crumbs = [] }) => {
   const { user, savedIds, onSave } = useApp();
-  const { items: comparedItems, toggle: toggleCompare } = useCompare();
+  const { items: comparedItems, toggle: toggleCompare, ready: comparisonReady } = useCompare();
   const [showEnquiry, setShowEnquiry] = useState(false);
   const [showReport, setShowReport] = useState(false);
 
@@ -156,7 +156,7 @@ const ListingDetail = ({ listing, similar = [], crumbs = [] }) => {
                 {isSaved ? Icons.heartFull : Icons.heart}&nbsp; {isSaved ? 'Saved to watchlist' : 'Save to watchlist'}
               </button>
               <div className="fs-detail-actions">
-                <button type="button" onClick={() => toggleCompare(l)} aria-pressed={inComparison}>{inComparison ? '✓ Added to compare' : '+ Compare aircraft'}</button>
+                <button type="button" disabled={!comparisonReady} onClick={() => toggleCompare(l)} aria-pressed={inComparison}>{inComparison ? '✓ Added to compare' : '+ Compare aircraft'}</button>
                 <button type="button" onClick={share}>Share listing ↗</button>
               </div>
               <ul className="fs-listing-trust">

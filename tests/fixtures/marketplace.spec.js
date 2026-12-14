@@ -21,6 +21,7 @@ test("populated results support comparison and independent card actions", async 
   await expect(
     page.getByRole("status").filter({ hasText: /Compare up to 3/ }),
   ).toBeVisible();
+  await expect(page.getByText("Limit reached. Remove one to add another.")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Compare (3)", exact: true }),
   ).toBeVisible();
