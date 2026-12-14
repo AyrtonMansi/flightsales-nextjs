@@ -22,6 +22,8 @@ echo "› loading Supabase stub"
 run supabase/tests/supabase_stub.sql
 echo "› loading supabase/schema.sql"
 run supabase/schema.sql
+echo "› checking launch reservation migration replay"
+run supabase/migrations/2026_12_14_launch_reservations.sql
 echo "› running security tests"
 psql -X -q -d "$DB" -v ON_ERROR_STOP=1 -f supabase/tests/security.test.sql
 

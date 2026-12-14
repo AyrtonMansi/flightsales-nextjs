@@ -408,6 +408,8 @@ RESET SESSION AUTHORIZATION;
 SELECT t.expect_count('profile email follows the auth record', 1,
   $$SELECT 1 FROM public.profiles WHERE id = t.id('alice') AND email = 'alice.new@example.test'$$);
 
+\ir launch_reservations.test.sql
+
 -- ------------------------------------------------------------ structure
 SELECT t.expect_count('every public table has row-level security enabled', 0,
   $$SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace

@@ -35,9 +35,14 @@ CREATE TABLE storage.buckets (
   file_size_limit bigint, allowed_mime_types text[]
 );
 CREATE TABLE storage.objects (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text, name text, owner uuid,
+  metadata jsonb, user_metadata jsonb, UNIQUE (bucket_id,name)
 );
+ALTER TABLE storage.buckets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA storage TO service_role, anon, authenticated;
+GRANT SELECT ON storage.buckets, storage.objects TO service_role, anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON storage.objects TO service_role, authenticated;
 CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS
   $$ SELECT string_to_array(name, '/') $$;
 
