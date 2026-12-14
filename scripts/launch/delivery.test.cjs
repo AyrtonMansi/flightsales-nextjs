@@ -302,6 +302,7 @@ test('seller notices keep private data out of messages and only an actual transf
     for (const format of [text,html]) {
       assert.equal(format.includes('/login?reset=1'),event==='transferred')
       if (event==='transferred') assert.match(format,/same email address/)
+      if (['approved','reconfirm'].includes(event)) assert.match(format,/Manage my listings.*Confirm availability.*48 hours/)
     }
   }
   for (const name of ['onboarding.day2', 'onboarding.day7', 'search.digest']) {

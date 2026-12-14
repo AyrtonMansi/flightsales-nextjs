@@ -55,6 +55,9 @@ footer.wide { border-top: 1px solid var(--line); }
 #review-details dd { margin: 4px 0 0; font-size: 15px; font-weight: 550; overflow-wrap: anywhere; }
 #review-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 #review-photos { margin-top: 8px; }
+.offer-guide { margin-top: 18px; border-block: 1px solid var(--line); }
+.offer-guide summary { padding: 14px 0; font-size: 15px; font-weight: 600; color: #155a84; cursor: pointer; }
+.offer-guide p { font-size: 14px; line-height: 1.55; max-width: 65ch; margin: 0 0 14px; }
 .list-authority { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; align-items: start; margin-top: 28px; font-size: 15px; font-weight: 400; cursor: pointer; }
 .list-authority input { margin: 1px 0 0; width: 21px; height: 21px; accent-color: #155a84; }
 .list-authority .field-error { grid-column: 2; }

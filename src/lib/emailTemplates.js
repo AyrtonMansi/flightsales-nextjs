@@ -75,11 +75,11 @@ const TEMPLATES = {
   'launch.submitted': v => launchNotice(v.reference, 'Your free FlightSales listing is secured',
     'We received your aircraft details and photos for review. Your listing is private. There’s no listing fee and no card is needed. Sign in to check its status, make changes or withdraw it.'),
   'launch.approved': v => launchNotice(v.reference, 'FlightSales approved your aircraft listing',
-    'Your listing has passed review. Sign in and open Manage my listings to confirm the aircraft is available and you authorise publication. We need your confirmation in the two days before publication. If the marketplace is already open, confirming can publish your listing immediately.'),
+    'Your listing has passed review. Sign in, open Manage my listings and choose Confirm availability if the aircraft is still for sale and you authorise publication. We need your confirmation in the 48 hours before launch. If the marketplace is already open, confirming can publish your listing immediately.'),
   'launch.rejected': v => launchNotice(v.reference, 'Your FlightSales listing needs changes',
     'We couldn’t approve your listing as submitted. It remains private. Sign in and open Manage my listings to see the reviewer’s note, edit your listing and submit it for review again. Your free listing is still available.'),
   'launch.reconfirm': v => launchNotice(v.reference, 'Please confirm your aircraft is still available',
-    'We’re checking availability before launch. Sign in and open Manage my listings. If the aircraft is still available, check the details and confirm you authorise publication. Confirm in the two days before launch. If it has sold, mark it as sold.'),
+    'We’re checking availability before launch. Sign in and open Manage my listings. Check the details. If the aircraft is still for sale and you authorise publication, choose Confirm availability or Reconfirm availability in the 48 hours before launch. Otherwise, choose Mark sold or Withdraw.'),
   'launch.transferred': v => launchNotice(v.reference, 'Your FlightSales aircraft listing is live',
     'We published your free listing. Open your dashboard to manage it and check buyer enquiries. Please mark the aircraft as sold or withdraw it if it’s no longer available.', true),
 

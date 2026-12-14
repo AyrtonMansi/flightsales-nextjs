@@ -427,6 +427,12 @@ test('a seller can prepare photos offline, sign in later and recover the draft w
   await find('#list-files').setInputFiles(await syntheticPhoto(page,900));
   await find('#chosen-photos img').waitFor();
   await next();
+  const offer = page.getByText('Free listing terms and privacy', {exact:true});
+  await offer.press('Enter');
+  assert.match(await find('.offer-guide').innerText(), /48 hours before launch/);
+  assert.match(await find('.offer-guide').innerText(), /no card, automatic subscription or charge/);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0);
+  await offer.press('Enter');
   assert.equal(await find('[name=authority]').isVisible(),false);
   assert.match(await find('#list-next').innerText(),/Save draft/);
   await next();
